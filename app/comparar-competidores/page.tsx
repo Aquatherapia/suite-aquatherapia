@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { COMPETIDORES, claveFila, vendeLaMarca, explicarError, ponerCompetidores, type AjustesCompetidores, type FilaComp, type ResultadoComp, type EstadoComp } from "./competidores";
+import { COMPETIDORES, claveFila, vendeLaMarca, explicarError, ponerCompetidores, type AjustesCompetidores, type Competidor, type FilaComp, type ResultadoComp, type EstadoComp } from "./competidores";
 import Tiendas, { type PropuestaGoogle } from "./tiendas";
+import AvisoRevision from "../revisar-fichas/aviso";
+import type { AvisoPrecios } from "../api/precios-competencia/revision";
 import { descuentoBoardfy } from "../comparar-precios/boardfy";
 import { aplicarCupon, calcularFila, columnasDe, cuponDeMarca, descuentoDe, ordenar, pctTexto, type CuponComp, type MarcaComp } from "./calculo";
 import { completarBoardfy } from "./boardfy";
@@ -35,16 +37,18 @@ function Celda({ className, tip, style, children }: { className?: string; tip?: 
   return <td className={(className ?? "") + (tip ? " cp-tip" : "")} data-tip={tip} style={style}>{children}</td>;
 }
 
-// Las tiendas más baratas en una marca: cuánto más baratas (o caras) que nosotros de media, en los productos que comparten
+// Las tiendas más baratas en una marca: cuánto más baratas (o caras) que el precio de la marca de media, en los productos que comparten
 function MasBaratas({ filas }: { filas: FilaComp[] }) {
-  const lista = COMPETIDORES.map(c => {
-    const difs = filas.filter(f => f.precios[c.id] && f.precio > 0).map(f => f.precios[c.id].precio / f.precio - 1);
+  const oficiales = COMPETIDORES.filter(c => c.marca);
+  const lista = [{ id: "_nos", nombre: "La Tienda de Cosméticos", color: "#1b75bb", fondo: "#e8f1f9" } as Competidor, ...COMPETIDORES.filter(c => !c.marca)].map(c => {
+    const precioDe = (f: FilaComp) => c.id === "_nos" ? f.precio : f.precios[c.id]?.precio;
+    const difs = filas.filter(f => precioDe(f) != null).map(f => { const r = referenciaDe(f, oficiales).precio; return r > 0 ? precioDe(f)! / r - 1 : 0; });
     return { c, n: difs.length, media: difs.length ? difs.reduce((a, b) => a + b, 0) / difs.length : 0 };
-  }).filter(x => x.n > 0).sort((a, b) => a.media - b.media).slice(0, TOP);
+  }).filter(x => x.n > 0).sort((a, b) => a.media - b.media).slice(0, TOP + 1);
   if (!lista.length) return null;
   return (
     <div className="cc-mas-baratas">
-      <span className="cp-suave-txt">Las más baratas en esta marca, de media frente a nosotros:</span>
+      <span className="cp-suave-txt">De media frente al precio de la marca:</span>
       {lista.map(x => (
         <span key={x.c.id} className="ct-chip" style={{ color: x.c.color, background: x.c.fondo }} title={`${x.n} producto${x.n !== 1 ? "s" : ""} en común`}>
           {x.c.nombre} {x.media < -0.0005 ? "−" : x.media > 0.0005 ? "+" : ""}{Math.abs(Math.round(x.media * 1000) / 10).toString().replace(".", ",")} %
@@ -56,6 +60,33 @@ function MasBaratas({ filas }: { filas: FilaComp[] }) {
 
 // Cuántas tiendas se enseñan por producto: las más baratas, de menor a mayor precio
 const TOP = 5;
+
+// El precio de referencia de cada producto es el de la propia marca: el de su web oficial (con su oferta, si la tiene)
+// o, si no tiene web oficial o no vende ese producto, su PVP (el nuestro, que es el PVP recomendado de la marca)
+type Referencia = { precio: number; url?: string; fuente: string; color?: string; dto?: number };
+function referenciaDe(f: FilaComp, oficiales: Competidor[]): Referencia {
+  for (const c of oficiales) {
+    const p = f.precios[c.id];
+    if (p && p.precio > 0) {
+      const suPvp = p.pvp ?? p.precio;
+      return { precio: p.precio, url: p.url, fuente: "web oficial", color: c.color, dto: suPvp > 0 ? 1 - p.precio / suPvp : 0 };
+    }
+  }
+  return { precio: f.pvp || f.precio, fuente: "PVP de la marca" };
+}
+
+// Diferencia con el precio de la marca: «=» si coincide; si no, % y €. En rojo, por debajo de la marca
+function DifMarca({ precio, refe }: { precio: number; refe: Referencia }) {
+  const dif = Math.round((precio - refe.precio) * 100) / 100;
+  if (Math.abs(dif) < 0.005) return <small className="cc-dif-marca cp-suave" title={`Igual que el precio de la marca (${refe.fuente})`}>= marca</small>;
+  const p = dif / refe.precio;
+  const pTxt = Math.abs(p) < 0.001 ? (Math.abs(p) * 100).toFixed(2).replace(".", ",") : (Math.round(Math.abs(p) * 1000) / 10).toString().replace(".", ",");
+  return (
+    <small className={"cc-dif-marca " + (dif < 0 ? "cp-rojo" : "cp-fuerte")} title={`${dif < 0 ? "Por debajo" : "Por encima"} del precio de la marca (${refe.fuente}: ${eur(refe.precio)})`}>
+      {dif < 0 ? "−" : "+"}{pTxt} % · {dif < 0 ? "−" : "+"}{eur(Math.abs(dif))}
+    </small>
+  );
+}
 
 function TablaCompetencia({ filas, estados, descuento, cupon }: { filas: FilaComp[]; estados: Record<string, EstadoComp>; descuento: number | null; cupon: CuponComp }) {
   const todas = columnasDe(filas, estados);
@@ -72,17 +103,17 @@ function TablaCompetencia({ filas, estados, descuento, cupon }: { filas: FilaCom
         <thead>
           <tr className="cp-informe-grupos">
             <th colSpan={2}></th>
+            <th className="cc-g-oficial">La marca (referencia)</th>
             <th colSpan={3} className="cp-g-nos">La Tienda de Cosméticos</th>
-            {oficiales.length > 0 && <th colSpan={oficiales.length} className="cc-g-oficial">Web oficial de la marca</th>}
             <th colSpan={nTop} className="cc-g-top">Las {nTop} tiendas más baratas (aunque sean más caras que nosotros)</th>
             <th colSpan={4} className="cp-g-fin">Comparación</th>
           </tr>
           <tr>
             <th>EAN</th><th className="cp-izq">Producto</th>
+            <th className="cc-h-oficial cp-tip" data-tip="El precio de la propia marca: el de su web oficial (con su oferta, si la tiene) o, si no tiene web oficial o no vende ese producto, su PVP. Debajo de nuestro precio final y del de cada tienda sale la diferencia con él.">Precio marca</th>
             <th>PVP</th>
             <th className="cp-tip" data-tip="Nuestro PVP con el descuento autorizado de la marca (el del comparador de Cosméticos24h o, si no hay, el de Boardfy)">{descuento != null ? `Con dto. autorizado (−${dto})` : "Con dto. autorizado"}</th>
             <th>Precio final</th>
-            {oficiales.map(c => <th key={c.id} className="cc-h-oficial cp-tip" data-tip={`Precio de venta en ${c.web.replace(/^https?:\/\//, "")}, la tienda de la propia marca`}>{c.corto}</th>)}
             {Array.from({ length: nTop }, (_, i) => (
               <th key={`top-${i}`} className="cc-h-top cp-tip" data-tip={i === 0 ? "La tienda que lo vende más barato" : `La ${i + 1}.ª más barata`}>{i + 1}.º</th>
             ))}
@@ -98,6 +129,7 @@ function TablaCompetencia({ filas, estados, descuento, cupon }: { filas: FilaCom
             const mbComp = k.mb ? COMPETIDORES.find(c => c.id === k.mb!.id) : undefined;
             const ganamos = k.diferencia == null || k.diferencia >= -0.005;
             const top = ranking(f);
+            const refe = referenciaDe(f, oficiales);
             return (
               <tr key={i}>
                 <td className="cp-suave">{f.ean ?? ""}</td>
@@ -107,6 +139,13 @@ function TablaCompetencia({ filas, estados, descuento, cupon }: { filas: FilaCom
                     <a href={f.url} target="_blank" rel="noreferrer" className="cp-enlace-ltc">Ver en La Tienda de Cosméticos ↗</a>
                   </span>
                 </td>
+                <td className="cc-oficial" title={refe.url ? `Precio en la web oficial de la marca${refe.dto && refe.dto > 0.0005 ? `, con su oferta del ${pct(refe.dto)}` : ""}` : "La marca no tiene web oficial en la Suite (o no vende este producto en ella): la referencia es su PVP"}>
+                  {refe.url
+                    ? <a href={refe.url} target="_blank" rel="noreferrer" className="cc-precio cp-fuerte" style={{ color: refe.color }}>{eur(refe.precio)}</a>
+                    : <span className="cc-precio cp-fuerte">{eur(refe.precio)}</span>}
+                  {refe.dto != null && refe.dto > 0.0005 && <small className="cp-dto-celda">−{pct(refe.dto)}</small>}
+                  <small className="cc-oficial-dif cp-suave">{refe.fuente}</small>
+                </td>
                 <Celda className={"cc-nos " + (k.revisarPrecio.length ? "cp-ambar" : "cp-azul")}
                   tip={k.revisarPrecio.length ? `Nuestro PVP es más bajo que el de ${k.revisarPrecio.join(", ")}: revisa nuestro precio.` : undefined}>
                   {eur(f.pvp)}{k.revisarPrecio.length > 0 && <span className="cp-revisar-pvp">(revisar precio)</span>}
@@ -115,35 +154,22 @@ function TablaCompetencia({ filas, estados, descuento, cupon }: { filas: FilaCom
                 <Celda className={"cc-nos cc-nos-fin cp-fuerte cp-azul" + (k.bajoMinimoMio ? " cp-pasado-fondo" : "")}
                   tip={k.bajoMinimoMio && k.limite != null ? `Nuestro precio está por debajo del PVP con el dto. autorizado (${eur(k.limite)}).` : undefined}>
                   {eur(f.precio)}{k.miDto > 0.0005 && <small className="cp-dto-celda cp-dto-azul">−{pct(k.miDto)}</small>}
+                  <DifMarca precio={f.precio} refe={refe} />
                 </Celda>
-                {oficiales.map(c => {
-                  const p = f.precios[c.id];
-                  if (!p) return <td key={c.id} className="cc-oficial cp-vacia">—</td>;
-                  const kc = k.comp[c.id];
-                  const dif = Math.round((p.precio - f.precio) * 100) / 100;
-                  const tip = `${c.nombre}: ${p.titulo}${p.por !== "ean" ? ` · emparejado ${COMO[p.por]}` : ""} · su PVP ${eur(kc.suPvp)}${kc.pvpSinActualizar ? " (más bajo que nuestro PVP)" : kc.pvpMasAlto ? " (más alto que nuestro PVP: revisa nuestro precio)" : " (igual que nuestro PVP)"}`;
-                  return (
-                    <td key={c.id} className={"cc-oficial" + (kc.bajoMinimo ? " cp-bajo-aut" : dif < -0.005 ? " cc-mas-barato" : "")} title={tip}>
-                      <a href={p.url} target="_blank" rel="noreferrer" className="cc-precio cp-fuerte" style={kc.bajoMinimo ? undefined : { color: c.color }}>{eur(p.precio)}</a>
-                      {p.por === "ia" && <span className="cc-ia" title={`Emparejado ${COMO.ia}: su web no publica el EAN`}>IA<span className="cc-ia-chispas">✦</span></span>}
-                      {kc.dto > 0.0005 && <small className="cp-dto-celda">−{pct(kc.dto)}</small>}
-                      <small className={"cc-oficial-dif " + (dif < -0.005 ? "cp-rojo" : dif > 0.005 ? "cp-verde" : "cp-suave")}>{Math.abs(dif) <= 0.005 ? "igual que nosotros" : `${dif > 0 ? "+" : "−"}${eur(Math.abs(dif))} vs nosotros`}</small>
-                    </td>
-                  );
-                })}
                 {Array.from({ length: nTop }, (_, j) => {
                   const c = top[j];
                   if (!c) return <td key={`top-${j}`} className="cp-vacia">—</td>;
                   const p = f.precios[c.id];
                   const kc = k.comp[c.id];
-                  const masBaratoQueNos = p.precio < f.precio - 0.005;
+                  const bajoMarca = p.precio < refe.precio - 0.005;
                   const tip = `${c.nombre}: ${p.titulo}${p.por !== "ean" ? ` · emparejado ${COMO[p.por]}` : ""} · su PVP ${eur(kc.suPvp)}${kc.pvpSinActualizar ? " (más bajo que el nuestro: tarifa sin actualizar)" : ""}${p.precioWeb != null ? ` · en su web ${eur(p.precioWeb)}, con cupón ${eur(p.precio)}` : ""}${kc.bajoMinimo && k.limite != null ? ` · por debajo de nuestro PVP con dto. autorizado (${eur(k.limite)})` : ""}`;
                   return (
-                    <td key={`top-${j}`} className={"cc-top" + (kc.bajoMinimo ? " cp-bajo-aut" : masBaratoQueNos ? " cc-mas-barato" : "")} title={tip}>
+                    <td key={`top-${j}`} className={"cc-top" + (kc.bajoMinimo ? " cp-bajo-aut" : bajoMarca ? " cc-mas-barato" : "")} title={tip}>
                       <span className="cc-top-tienda" style={{ color: c.color }}>{c.corto}</span>
                       <a href={p.url} target="_blank" rel="noreferrer" className="cc-precio cp-fuerte" style={kc.bajoMinimo ? undefined : { color: c.color }}>{eur(p.precio)}</a>
                       {p.por === "ia" && <span className="cc-ia" title={`Emparejado ${COMO.ia}: su web no publica el EAN`}>IA<span className="cc-ia-chispas">✦</span></span>}
                       {kc.dto > 0.0005 && <small className="cp-dto-celda">−{pct(kc.dto)}</small>}
+                      <DifMarca precio={p.precio} refe={refe} />
                     </td>
                   );
                 })}
@@ -465,6 +491,9 @@ export default function CompararCompetidores() {
   // La lista de tiendas (con las quitadas y añadidas) se pone al día antes de pintar
   const ponerConfig = (d: Config) => { ponerCompetidores(d.competidores); setConfig(d); };
   useEffect(() => { fetch("/api/comparar-competidores").then(r => r.json()).then(ponerConfig); }, []);
+  // Cómo fue la revisión automática de esta mañana
+  const [avisoAuto, setAvisoAuto] = useState<AvisoPrecios | null>(null);
+  useEffect(() => { fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => setAvisoAuto(v?.aviso ?? null)).catch(() => {}); }, []);
 
   async function enviar(body: object) {
     const res = await fetch("/api/comparar-competidores", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -528,10 +557,11 @@ export default function CompararCompetidores() {
     <div className="wrap cp-wrap">
       <Link href="/" className="volver-link">← Herramientas IA</Link>
       <h1>Comparar precios con la competencia</h1>
-      <p className="subtitle">Nuestros precios frente a los de {COMPETIDORES.filter(c => !c.marca).map(c => c.nombre).join(", ")} y la web oficial de cada marca que la tiene, marca a marca y en una sola tabla. En rojo, quien vende más barato que nosotros.</p>
+      <p className="subtitle">Nuestros precios frente a los de {COMPETIDORES.filter(c => !c.marca).map(c => c.nombre).join(", ")} marca a marca y en una sola tabla. <strong>La referencia es el precio de la propia marca</strong>: el de su web oficial o, si no tiene, su PVP. Debajo de cada precio sale la diferencia con la marca; en rojo, quien vende por debajo de ella. Todas las marcas se revisan solas cada mañana.</p>
+      {avisoAuto && <AvisoRevision aviso={avisoAuto} />}
 
       <div className="vp-notif-bar" style={{ background: "var(--card-bg, #f7f7f8)" }}>
-        <span>Están todas las marcas de nuestra web. Pulsa <strong>«Revisar»</strong> en cada una: el listado de la marca en cada web se busca solo (puedes cambiarlo o marcar que no la venden) y los productos se emparejan por EAN o, si su web no lo publica, por nombre y formato o, si el nombre está en otro idioma, con IA (marcados con IA✦).</span>
+        <span>Están todas las marcas de nuestra web. Las ya revisadas se revisan <strong>solas cada mañana</strong> (hacia las 6:10, una detrás de otra); <strong>«Revisar»</strong> sirve para hacerlo al momento o para una marca nueva. Al revisar, el listado de la marca en cada web se busca solo (puedes cambiarlo o marcar que no la venden) y los productos se emparejan por EAN o, si su web no lo publica, por nombre y formato o, si el nombre está en otro idioma, con IA (marcados con IA✦).</span>
       </div>
       <div className="cc-barra-sup">
         <input className="cc-filtro" value={filtro} onChange={e => setFiltro(e.target.value)} placeholder="Buscar marca…" />

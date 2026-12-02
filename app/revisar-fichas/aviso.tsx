@@ -4,7 +4,7 @@ import type { Aviso } from "./tipos";
 
 const ICONO: Record<Aviso["tono"], string> = { verde: "✓", ambar: "!", rojo: "!", gris: "…" };
 
-export default function AvisoRevision({ aviso, enlace }: { aviso: Aviso; enlace?: boolean }) {
+export default function AvisoRevision({ aviso, enlace, href = "/revisar-fichas" }: { aviso: Aviso; enlace?: boolean; href?: string }) {
   const contenido = (
     <>
       <span className={`aviso-rev-icono a-${aviso.tono}`} aria-hidden="true">{ICONO[aviso.tono]}</span>
@@ -17,6 +17,6 @@ export default function AvisoRevision({ aviso, enlace }: { aviso: Aviso; enlace?
   );
   const clase = `aviso-rev aviso-rev-${aviso.tono}`;
   return enlace
-    ? <Link href="/revisar-fichas" className={clase} role={aviso.tono === "rojo" ? "alert" : undefined}>{contenido}</Link>
+    ? <Link href={href} className={clase} role={aviso.tono === "rojo" ? "alert" : undefined}>{contenido}</Link>
     : <div className={clase} role={aviso.tono === "rojo" ? "alert" : undefined}>{contenido}</div>;
 }
