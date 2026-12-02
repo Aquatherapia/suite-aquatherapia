@@ -1,6 +1,7 @@
 "use client";
 
-// Cifras clave del inicio, con lo que ya han guardado «Margen de cada producto» y «Revisar fichas».
+// Cifras clave del inicio, con lo que ya han guardado «Margen de cada producto» y «Revisar fichas»,
+// y cómo fueron las revisiones automáticas de la mañana (fichas y precios de la competencia).
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { calcular, resumir, type Datos } from "./margen-productos/tipos";
@@ -15,11 +16,13 @@ const fecha = (iso: string) => new Date(iso).toLocaleString("es-ES", { day: "num
 
 export default function Panel() {
   const [margen, setMargen] = useState<Datos | null | undefined>(undefined);
+  const [precios, setPrecios] = useState<{ aviso: Aviso } | null>(null);
   const [fichas, setFichas] = useState<{ problemas: Problema[]; pasada: Pasada | null; aviso?: Aviso } | null | undefined>(undefined);
 
   useEffect(() => {
     fetch("/api/margen-productos", { cache: "no-store" }).then(r => r.json()).then(v => setMargen(v.datos ?? null)).catch(() => setMargen(null));
     fetch("/api/revisar-fichas", { cache: "no-store" }).then(r => r.json()).then(v => setFichas(v)).catch(() => setFichas(null));
+    fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => setPrecios(v?.aviso ? v : null)).catch(() => setPrecios(null));
   }, []);
 
   const cifras: Cifra[] = [];
@@ -47,6 +50,7 @@ export default function Panel() {
   return (
     <>
     {fichas?.aviso && <AvisoRevision aviso={fichas.aviso} enlace />}
+    {precios?.aviso && <AvisoRevision aviso={precios.aviso} enlace href="/comparar-competidores" />}
     <section className="panel">
       {cargando && !cifras.length && Array.from({ length: 5 }).map((_, i) => <div key={i} className="panel-cifra panel-vacia" />)}
       {cifras.map(c => (

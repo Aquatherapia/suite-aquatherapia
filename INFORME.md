@@ -395,6 +395,7 @@ Cuando a una de las dos fichas le falta el EAN (o el suyo es un código interno)
 - Las filas llevan la etiqueta «por referencia» o «por nombre». Si alguna está mal, se oculta con ×.
 - Prueba con los 66 productos de Maria Galland enlazados a mano el 29/10/2026: 59 se emparejan solos y bien, más el 824 Radiance Blush (que a mano no se dejaba), y ninguno mal. Los 7 restantes tienen referencias distintas en las dos webs o nombres en otro idioma.
 - Al añadir una marca, su primera revisión arranca sola. Después se revisa a mano con el botón "Revisar" (nov 2026: se quitó el cron de las 5:00 de `vercel.json`; la ruta `/api/cron/comparar-precios` sigue ahí por si se vuelve a activar).
+- **«Precios competencia» se revisa sola cada mañana** (dic 2026): Vercel Cron llama a `/api/cron/precios-competencia` a las 5:10 UTC y otra vez a las 6:10 UTC (la segunda solo retoma si la primera se cortó). Revisa una a una las marcas que ya tienen alguna revisión (nunca dos a la vez, para no pisar lo guardado) y reintenta una vez las que fallan. El estado se guarda en KV (`precios-competencia-auto`) y el aviso sale en la portada y en la página (`/api/precios-competencia`). En la tabla, la referencia es el precio de la propia marca: su web oficial o, si no tiene, su PVP.
 - La primera revisión de una marca tarda más. Si no da tiempo a leer todos sus EAN, sale un aviso con cuántos faltan y se completan en la siguiente revisión.
 - Los enlaces manuales de antes siguen guardados en Upstash (`mapeos`) pero ya no se usan.
 
