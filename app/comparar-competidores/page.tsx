@@ -494,8 +494,9 @@ export default function CompararCompetidores() {
   // Cómo fue la revisión automática de esta mañana
   const [avisoAuto, setAvisoAuto] = useState<AvisoPrecios | null>(null);
   const [autoEnMarcha, setAutoEnMarcha] = useState(false);
+  const [autoCortada, setAutoCortada] = useState(false);
   const [lanzando, setLanzando] = useState(false);
-  const leerAuto = () => fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => { setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha); }).catch(() => {});
+  const leerAuto = () => fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => { setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha); setAutoCortada(!!v?.pasada?.marcas?.length && !v.pasada.fin && !v.enMarcha); }).catch(() => {});
   useEffect(() => { leerAuto(); }, []);
   // Mientras la revisión de todas está en marcha, se mira cada 30 s cómo va
   useEffect(() => {
@@ -503,12 +504,12 @@ export default function CompararCompetidores() {
     const t = setInterval(() => { leerAuto(); fetch("/api/comparar-competidores").then(r => r.json()).then(ponerConfig).catch(() => {}); }, 30_000);
     return () => clearInterval(t);
   }, [autoEnMarcha]);
-  async function revisarTodas() {
+  async function revisarTodas(continuar = false) {
     setLanzando(true); setError("");
     try {
-      const v = await fetch("/api/precios-competencia", { method: "POST" }).then(r => r.json());
+      const v = await fetch("/api/precios-competencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ continuar }) }).then(r => r.json());
       if (v?.error) setError(v.error);
-      setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha || !!v?.id || !!v?.enCurso);
+      setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha || !!v?.id || !!v?.enCurso); setAutoCortada(false);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setLanzando(false); }
   }
@@ -578,7 +579,13 @@ export default function CompararCompetidores() {
       <p className="subtitle">Nuestros precios frente a los de {COMPETIDORES.filter(c => !c.marca).map(c => c.nombre).join(", ")} marca a marca y en una sola tabla. <strong>La referencia es el precio de la propia marca</strong>: el de su web oficial o, si no tiene, su PVP. Debajo de cada precio sale la diferencia con la marca; en rojo, quien vende por debajo de ella. Todas las marcas se revisan solas cada mañana.</p>
       {avisoAuto && <AvisoRevision aviso={avisoAuto} />}
       <div className="cc-barra-sup">
-        <button className="regen-btn" disabled={lanzando || autoEnMarcha || !!revisando} onClick={revisarTodas}
+        {autoCortada && !autoEnMarcha && (
+          <button className="regen-btn" disabled={lanzando || !!revisando} onClick={() => revisarTodas(true)}
+            title="Sigue la revisión de todas las marcas por donde se quedó, en el servidor">
+            {lanzando ? "Lanzando…" : "Seguir la revisión"}
+          </button>
+        )}
+        <button className="regen-btn" disabled={lanzando || autoEnMarcha || !!revisando} onClick={() => revisarTodas()}
           title="Revisa en el servidor todas las marcas ya revisadas, una detrás de otra, como cada mañana. Tarda en torno a una hora; puedes cerrar la página">
           {autoEnMarcha ? "Revisando todas las marcas…" : lanzando ? "Lanzando…" : "Revisar todas ahora"}
         </button>

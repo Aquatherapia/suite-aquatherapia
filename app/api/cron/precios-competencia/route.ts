@@ -1,19 +1,26 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { autorizadoCron, cabeceraInterna, cookieInterna } from "../../../../lib/acceso";
+import { autorizadoCron, cabeceraInterna } from "../../../../lib/acceso";
+import { marcasYaRevisadas, revisarMarca } from "../../comparar-competidores/servicio";
 import { enMarcha, guardarEstado, leerEstado, siguiente, type PasadaPrecios } from "../../precios-competencia/revision";
 
-// Revisión automática de «Precios competencia». La lanza Vercel Cron cada mañana (vercel.json, dos veces:
-// la segunda solo retoma si la primera se cortó). Cada llamada revisa UNA marca con «revisar» de
-// /api/comparar-competidores y después se llama a sí misma con ?id=<pasada> para la siguiente.
-// Responde enseguida y trabaja después (after), así la cadena no espera a que acabe cada marca.
+// Revisión automática de «Precios competencia». La lanzan Vercel Cron cada mañana (vercel.json: varias horas
+// seguidas; cada una retoma lo que falte) y el botón «Revisar todas ahora».
+// Cada llamada revisa en el propio proceso, una detrás de otra, las marcas que caben en unos 4 minutos
+// (Vercel corta a los 300 s) y, si quedan, se llama a sí misma para seguir. Las marcas se revisan aquí
+// dentro y no llamando a /api/comparar-competidores: Vercel corta con 508 («bucle infinito») las cadenas
+// largas de llamadas de la app a sí misma. Aun así cada salto suma, así que si la cadena se corta, la
+// siguiente llamada del cron (o el botón) sigue por donde iba.
 export const maxDuration = 300;
+
+// Una marca nueva solo empieza si queda margen; cada marca acaba como mucho a los TOPE_MS del paso
+const EMPEZAR_HASTA_MS = 110_000;
+const TOPE_MS = 270_000;
 
 const hoyMadrid = (d: Date) => d.toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" });
 
 export async function GET(req: NextRequest) {
   if (!(await autorizadoCron(req))) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   const base = req.nextUrl.origin;
-  const cookie = await cookieInterna();
   let id = req.nextUrl.searchParams.get("id");
 
   if (!id) {
@@ -31,14 +38,10 @@ export async function GET(req: NextRequest) {
       await guardarEstado(e);
     }
     if (!p!.marcas.length) {
-      // Las marcas que ya se habían revisado alguna vez. Dos intentos: a primera hora nuestra web puede ir lenta
       let error = "";
       for (let intento = 0; intento < 2 && !p!.marcas.length; intento++) {
         try {
-          const r = await fetch(`${base}/api/comparar-competidores`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(120_000) });
-          const config = await r.json() as { marcas?: { slug: string; nombre: string }[]; resultados?: Record<string, unknown>; error?: string };
-          if (!r.ok || !config.marcas) throw new Error(config.error ?? `HTTP ${r.status}`);
-          p!.marcas = config.marcas.filter(m => config.resultados?.[m.slug]).map(m => ({ slug: m.slug, nombre: m.nombre }));
+          p!.marcas = await marcasYaRevisadas();
           if (!p!.marcas.length) throw new Error("No hay marcas revisadas");
         } catch (err) {
           error = `No se pudo leer la lista de marcas: ${err instanceof Error ? err.message : String(err)}`;
@@ -62,7 +65,14 @@ export async function GET(req: NextRequest) {
   }
 
   const pasada = id;
-  after(async () => {
+  after(() => paso(base, pasada));
+  return NextResponse.json({ ok: true, id: pasada });
+}
+
+// Un paso: marcas seguidas hasta agotar el tiempo; luego, si quedan, el siguiente paso
+async function paso(base: string, pasada: string) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < EMPEZAR_HASTA_MS) {
     let e = await leerEstado();
     let p = e.pasada;
     if (!p || p.id !== pasada || p.fin) return;
@@ -73,23 +83,15 @@ export async function GET(req: NextRequest) {
       await guardarEstado(e);
       return;
     }
-    const reintento = p.fallidas.some(f => f.slug === slug);
-    if (reintento) p.reintentadas.push(slug);
+    if (p.fallidas.some(f => f.slug === slug)) p.reintentadas.push(slug);
     p.enCurso = slug;
     p.actualizado = new Date().toISOString();
     await guardarEstado(e);
 
     let error = "";
     try {
-      const r = await fetch(`${base}/api/comparar-competidores`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", cookie },
-        body: JSON.stringify({ action: "revisar", slug }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(295_000),
-      });
-      const j = await r.json().catch(() => ({})) as { error?: string };
-      if (!r.ok || j.error) error = j.error ?? `HTTP ${r.status}`;
+      const r = await revisarMarca(slug, inicio + TOPE_MS - 30_000);
+      error = r.error ?? "";
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -100,16 +102,13 @@ export async function GET(req: NextRequest) {
     if (!p || p.id !== pasada) return;
     p.enCurso = undefined;
     p.actualizado = new Date().toISOString();
-    if (error) {
-      p.fallidas = [...p.fallidas.filter(f => f.slug !== slug), { slug, error }];
-    } else {
-      if (!p.hechas.includes(slug)) p.hechas.push(slug);
-    }
-    if (!siguiente(p)) p.fin = new Date().toISOString();
+    if (error) p.fallidas = [...p.fallidas.filter(f => f.slug !== slug), { slug, error }];
+    else if (!p.hechas.includes(slug)) p.hechas.push(slug);
+    const quedan = !!siguiente(p);
+    if (!quedan) p.fin = new Date().toISOString();
     await guardarEstado(e);
-    if (!p.fin) {
-      await fetch(`${base}/api/cron/precios-competencia?id=${encodeURIComponent(pasada)}`, { headers: await cabeceraInterna(), cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => {});
-    }
-  });
-  return NextResponse.json({ ok: true, id: pasada });
+    if (!quedan) return;
+  }
+  const r = await fetch(`${base}/api/cron/precios-competencia?id=${encodeURIComponent(pasada)}`, { headers: await cabeceraInterna(), cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (r && !r.ok) console.warn(`[precios-competencia] el siguiente paso respondió ${r.status}; se retoma con el próximo cron o el botón`);
 }
