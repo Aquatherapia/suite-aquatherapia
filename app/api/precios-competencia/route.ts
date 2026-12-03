@@ -10,9 +10,11 @@ export async function GET() {
   return NextResponse.json({ pasada: e.pasada ?? null, enMarcha: enMarcha(e.pasada), aviso: avisoPrecios(e) });
 }
 
-// «Revisar todas ahora»: lanza la misma cadena que el cron de la mañana (marca a marca, en el servidor)
+// «Revisar todas ahora» (pasada nueva) o «Seguir la revisión» ({ continuar: true }, sigue la cortada):
+// lanza la misma revisión que el cron de la mañana, marca a marca, en el servidor
 export async function POST(req: NextRequest) {
-  const r = await fetch(`${req.nextUrl.origin}/api/cron/precios-competencia?forzar=1`, { headers: await cabeceraInterna(), cache: "no-store", signal: AbortSignal.timeout(280_000) })
+  const { continuar } = await req.json().catch(() => ({})) as { continuar?: boolean };
+  const r = await fetch(`${req.nextUrl.origin}/api/cron/precios-competencia${continuar ? "" : "?forzar=1"}`, { headers: await cabeceraInterna(), cache: "no-store", signal: AbortSignal.timeout(280_000) })
     .then(x => x.json()).catch(err => ({ error: err instanceof Error ? err.message : String(err) }));
   const e = await leerEstado();
   return NextResponse.json({ ...r, pasada: e.pasada ?? null, enMarcha: enMarcha(e.pasada), aviso: avisoPrecios(e) });

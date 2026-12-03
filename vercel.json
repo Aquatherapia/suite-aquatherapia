@@ -2,6 +2,8 @@
   "crons": [
     { "path": "/api/cron/revisar-fichas", "schedule": "0 5 * * *" },
     { "path": "/api/cron/precios-competencia", "schedule": "10 5 * * *" },
-    { "path": "/api/cron/precios-competencia?retomar=1", "schedule": "10 6 * * *" }
+    { "path": "/api/cron/precios-competencia?retomar=1", "schedule": "10 6 * * *" },
+    { "path": "/api/cron/precios-competencia?retomar=2", "schedule": "10 7 * * *" },
+    { "path": "/api/cron/precios-competencia?retomar=3", "schedule": "10 8 * * *" }
   ]
 }
