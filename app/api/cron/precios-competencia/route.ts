@@ -17,26 +17,48 @@ export async function GET(req: NextRequest) {
   let id = req.nextUrl.searchParams.get("id");
 
   if (!id) {
+    const forzar = req.nextUrl.searchParams.get("forzar") === "1"; // botón «Revisar todas ahora»
     const e = await leerEstado();
-    const p = e.pasada;
-    if (enMarcha(p)) return NextResponse.json({ ok: true, enCurso: p!.id });
-    const deHoy = p && hoyMadrid(new Date(p.inicio)) === hoyMadrid(new Date());
-    if (deHoy && p!.fin) return NextResponse.json({ ok: true, yaHecha: p!.id });
-    if (deHoy && !p!.fin) {
+    let p = e.pasada;
+    if (enMarcha(p) && p!.marcas.length) return NextResponse.json({ ok: true, enCurso: p!.id });
+    const deHoy = !!p && hoyMadrid(new Date(p.inicio)) === hoyMadrid(new Date());
+    if (deHoy && p!.fin && !forzar) return NextResponse.json({ ok: true, yaHecha: p!.id });
+    if (!(deHoy && !p!.fin && p!.marcas.length) || forzar) {
+      // Pasada nueva. Se guarda antes de leer las marcas, para que quede rastro aunque falle
+      const ahora = new Date().toISOString();
+      if (p?.marcas.length) e.anterior = p;
+      p = e.pasada = { id: ahora, inicio: ahora, actualizado: ahora, marcas: [], hechas: [], fallidas: [], reintentadas: [], origen: forzar ? "manual" : "cron" };
+      await guardarEstado(e);
+    }
+    if (!p!.marcas.length) {
+      // Las marcas que ya se habían revisado alguna vez. Dos intentos: a primera hora nuestra web puede ir lenta
+      let error = "";
+      for (let intento = 0; intento < 2 && !p!.marcas.length; intento++) {
+        try {
+          const r = await fetch(`${base}/api/comparar-competidores`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(120_000) });
+          const config = await r.json() as { marcas?: { slug: string; nombre: string }[]; resultados?: Record<string, unknown>; error?: string };
+          if (!r.ok || !config.marcas) throw new Error(config.error ?? `HTTP ${r.status}`);
+          p!.marcas = config.marcas.filter(m => config.resultados?.[m.slug]).map(m => ({ slug: m.slug, nombre: m.nombre }));
+          if (!p!.marcas.length) throw new Error("No hay marcas revisadas");
+        } catch (err) {
+          error = `No se pudo leer la lista de marcas: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+      p!.actualizado = new Date().toISOString();
+      if (!p!.marcas.length) {
+        p!.error = error;
+        console.error("[precios-competencia]", error);
+        await guardarEstado(e);
+        return NextResponse.json({ error }, { status: 500 });
+      }
+      p!.error = undefined;
+    } else {
       // Se cortó: se sigue por donde iba
       p!.enCurso = undefined;
       p!.actualizado = new Date().toISOString();
-    } else {
-      // Pasada nueva con las marcas que ya se habían revisado alguna vez
-      const config = await fetch(`${base}/api/comparar-competidores`, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(60_000) })
-        .then(r => r.json()) as { marcas: { slug: string; nombre: string }[]; resultados: Record<string, unknown> };
-      const marcas = config.marcas.filter(m => config.resultados[m.slug]).map(m => ({ slug: m.slug, nombre: m.nombre }));
-      const ahora = new Date().toISOString();
-      if (p) e.anterior = p;
-      e.pasada = { id: ahora, inicio: ahora, actualizado: ahora, marcas, hechas: [], fallidas: [], reintentadas: [] };
     }
     await guardarEstado(e);
-    id = e.pasada!.id;
+    id = p!.id;
   }
 
   const pasada = id;

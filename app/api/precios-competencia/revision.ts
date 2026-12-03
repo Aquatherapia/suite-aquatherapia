@@ -19,6 +19,8 @@ export type PasadaPrecios = {
   fallidas: { slug: string; error: string }[];    // slugs que fallaron (en la 1.ª vuelta o ya reintentados)
   reintentadas: string[];                         // slugs que ya se han reintentado
   enCurso?: string;                               // la marca que se está revisando ahora
+  origen?: "cron" | "manual";                     // la lanzó Vercel Cron o el botón «Revisar todas ahora»
+  error?: string;                                 // no pudo empezar (no se leyó la lista de marcas)
 };
 export type EstadoPrecios = { pasada?: PasadaPrecios; anterior?: PasadaPrecios };
 
@@ -84,12 +86,15 @@ export function avisoPrecios(e: EstadoPrecios, ahora = new Date()): AvisoPrecios
   const esperado = cronEsperado(ahora);
   if (!p || new Date(p.inicio).getTime() < esperado.getTime() - 15 * 60_000) {
     return {
-      tono: p ? "rojo" : "gris",
-      titulo: p ? "La revisión automática de precios de hoy no arrancó" : "La revisión automática de precios empieza mañana a primera hora",
-      detalle: p ? `La última fue ${cuando(p.inicio, ahora)}. Si se repite, revisa en Vercel que esté puesta CRON_SECRET.` : undefined,
+      tono: "rojo",
+      titulo: "La revisión automática de precios de hoy no arrancó",
+      detalle: `${p ? `La última fue ${cuando(p.inicio, ahora)}.` : "Todavía no consta ninguna."} Pulsa «Revisar todas ahora» en Precios competencia. Si se repite, revisa en Vercel que esté puesta CRON_SECRET.`,
     };
   }
   const hora = cuando(p.inicio, ahora);
+  if (p.error && !p.marcas.length) {
+    return { tono: "rojo", titulo: `La revisión de precios de ${hora} no pudo empezar`, detalle: `${p.error}. Se vuelve a intentar sola una hora después; si no, pulsa «Revisar todas ahora».` };
+  }
   const total = p.marcas.length;
   const fallan = p.fallidas.filter(f => !p.hechas.includes(f.slug));
   if (!p.fin) {
