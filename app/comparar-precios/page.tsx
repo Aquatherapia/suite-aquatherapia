@@ -224,7 +224,7 @@ function TablaInforme({ filas, soloEllos, soloNosotros, descuento, cupon, onOcul
             <th>EAN</th><th className="cp-izq">Producto</th>
             <th>PVP</th><th className="cp-tip" data-tip="Nuestro PVP con el descuento autorizado de la marca (el que sale junto al nombre de la marca)">{descuento != null ? `Con dto. autorizado (−${pct})` : "Con dto. autorizado"}</th><th>Precio final</th>
             <th className="cp-h-ellos">PVP</th><th className="cp-h-ellos">{conCupon ? "Precio con dto." : "Precio final con dto."}</th>{conCupon && <th className={"cp-h-ellos" + (cupon?.condiciones ? " cp-tip" : "")} data-tip={cupon?.condiciones}>{conCupon}</th>}
-            <th className="cp-h-fin">Más barato</th><th className="cp-h-fin cp-tip" data-tip="Su precio final menos el nuestro: en negativo, Cosméticos24h es más barato">Diferencia con nosotros</th><th className="cp-h-fin cp-tip" data-tip="Cuánto queda su precio por debajo de nuestro PVP con el descuento autorizado">Por debajo del dto. autorizado</th><th className="cp-izq cp-h-fin">¿Podemos igualar?</th>
+            <th className="cp-h-fin">Más barato</th><th className="cp-h-fin cp-tip" data-tip="Su precio final menos el nuestro, en € y en % sobre nuestro precio final: en negativo, Cosméticos24h es más barato">Diferencia con nosotros</th><th className="cp-h-fin cp-tip" data-tip="Cuánto queda su precio por debajo de nuestro PVP con el descuento autorizado, en € y en %">Por debajo del dto. autorizado</th><th className="cp-izq cp-h-fin">¿Podemos igualar?</th>
           </tr>
         </thead>
         <tbody>
@@ -256,9 +256,11 @@ function TablaInforme({ filas, soloEllos, soloNosotros, descuento, cupon, onOcul
                 <td className={"cp-centro cp-pequena " + (k.masBarato === "Cosméticos24h" ? "cp-fuerte cp-rojo" : k.masBarato === "La Tienda de Cosméticos" ? "cp-fuerte cp-verde" : "cp-suave")}>{k.masBarato}</td>
                 <Celda className={"cp-fuerte " + (f.diff > 0.005 ? "cp-rojo" : f.diff < -0.005 ? "cp-verde" : "")} tip="Su precio final menos el nuestro: en negativo, Cosméticos24h es más barato.">
                   {k.diferencia > 0.005 ? "+" : ""}{eur(k.diferencia)}
+                  {Math.abs(k.diferencia) > 0.005 && f.miPrecio > 0 && <small className="cp-dto-celda">{k.diferencia > 0 ? "+" : "−"}{pctW(Math.abs(k.diferencia) / f.miPrecio)}</small>}
                 </Celda>
                 <Celda className={k.bajoAutorizado != null ? "cp-fuerte cp-bajo-aut" : "cp-suave"} tip={k.bajoAutorizado != null ? `${k.notaDiferencia}: ${eur(k.bajoAutorizado)} por debajo.` : undefined}>
                   {k.bajoAutorizado != null ? eur(k.bajoAutorizado) : "—"}
+                  {k.bajoAutorizado != null && k.limite != null && k.limite > 0 && <small className="cp-dto-celda">−{pctW(Math.abs(k.bajoAutorizado) / k.limite)}</small>}
                 </Celda>
                 <td className={"cp-izq cp-pequena " + (k.revisarPack ? "cp-fuerte cp-ambar-texto" : k.igualar.startsWith("No") ? "cp-fuerte cp-rojo" : "cp-verde")}>{k.igualar}</td>
               </tr>
