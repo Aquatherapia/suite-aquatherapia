@@ -100,7 +100,7 @@ export function avisoPrecios(e: EstadoPrecios, ahora = new Date()): AvisoPrecios
   if (!p.fin) {
     const avance = `${p.hechas.length} de ${total} marcas`;
     if (enMarcha(p)) return { tono: "gris", titulo: `Revisión de precios de ${hora} en marcha`, detalle: `${avance} revisadas.` };
-    return { tono: "rojo", titulo: `La revisión de precios de ${hora} se cortó en ${avance}`, detalle: "Pulsa «Seguir la revisión» para continuar donde se quedó. Por la mañana se retoma sola con la siguiente revisión automática." };
+    return { tono: "rojo", titulo: `La revisión de precios de ${hora} se cortó en ${avance}`, detalle: "Pulsa «Seguir la revisión» para continuar donde se quedó. Se retoma sola cada hora hasta las 16:10 y al abrir Precios competencia." };
   }
   if (fallan.length) {
     const nombres = fallan.map(f => p.marcas.find(m => m.slug === f.slug)?.nombre ?? f.slug);
