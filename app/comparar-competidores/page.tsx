@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { COMPETIDORES, claveFila, vendeLaMarca, explicarError, ponerCompetidores, type AjustesCompetidores, type Competidor, type FilaComp, type ResultadoComp, type EstadoComp } from "./competidores";
 import Tiendas, { type PropuestaGoogle } from "./tiendas";
@@ -496,8 +496,16 @@ export default function CompararCompetidores() {
   const [autoEnMarcha, setAutoEnMarcha] = useState(false);
   const [autoCortada, setAutoCortada] = useState(false);
   const [lanzando, setLanzando] = useState(false);
-  const leerAuto = () => fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => { setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha); setAutoCortada(!!v?.pasada?.marcas?.length && !v.pasada.fin && !v.enMarcha); }).catch(() => {});
+  const leerAuto = () => fetch("/api/precios-competencia", { cache: "no-store" }).then(r => r.json()).then(v => { setAvisoAuto(v?.aviso ?? null); setAutoEnMarcha(!!v?.enMarcha); setAutoCortada(!!v?.pasada?.marcas?.length && !v.pasada.fin && !v.enMarcha); setAutoDeHoy(!!v?.pasada?.inicio && hoyEnMadrid(new Date(v.pasada.inicio)) === hoyEnMadrid(new Date())); }).catch(() => {});
   useEffect(() => { leerAuto(); }, []);
+  // Si la de hoy se cortó, se sigue sola al abrir la página (y otra vez si se vuelve a cortar con la página abierta)
+  const [autoDeHoy, setAutoDeHoy] = useState(false);
+  const seguidas = useRef(0);
+  useEffect(() => {
+    if (!autoCortada || !autoDeHoy || lanzando || seguidas.current >= 6) return;
+    seguidas.current++;
+    revisarTodas(true);
+  }, [autoCortada, autoDeHoy]);
   // Mientras la revisión de todas está en marcha, se mira cada 30 s cómo va
   useEffect(() => {
     if (!autoEnMarcha) return;
@@ -645,4 +653,8 @@ export default function CompararCompetidores() {
       ))}
     </div>
   );
+}
+
+function hoyEnMadrid(d: Date) {
+  return d.toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" });
 }
