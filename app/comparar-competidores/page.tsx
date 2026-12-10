@@ -594,13 +594,13 @@ export default function CompararCompetidores() {
           </button>
         )}
         <button className="regen-btn" disabled={lanzando || autoEnMarcha || !!revisando} onClick={() => revisarTodas()}
-          title="Revisa en el servidor todas las marcas ya revisadas, una detrás de otra, como cada mañana. Tarda en torno a una hora; puedes cerrar la página">
+          title="Revisa en el servidor todas las marcas, una detrás de otra, como cada mañana. Tarda en torno a una hora; puedes cerrar la página">
           {autoEnMarcha ? "Revisando todas las marcas…" : lanzando ? "Lanzando…" : "Revisar todas ahora"}
         </button>
       </div>
 
       <div className="vp-notif-bar" style={{ background: "var(--card-bg, #f7f7f8)" }}>
-        <span>Están todas las marcas de nuestra web. Las ya revisadas se revisan <strong>solas cada mañana</strong> (hacia las 6:10, una detrás de otra); <strong>«Revisar»</strong> sirve para hacerlo al momento o para una marca nueva. Al revisar, el listado de la marca en cada web se busca solo (puedes cambiarlo o marcar que no la venden) y los productos se emparejan por EAN o, si su web no lo publica, por nombre y formato o, si el nombre está en otro idioma, con IA (marcados con IA✦).</span>
+        <span>Están todas las marcas de nuestra web. Se revisan todas <strong>solas cada mañana</strong> (hacia las 6:30, una detrás de otra); <strong>«Revisar»</strong> sirve para hacerlo al momento o para una marca nueva. Al revisar, el listado de la marca en cada web se busca solo (puedes cambiarlo o marcar que no la venden) y los productos se emparejan por EAN o, si su web no lo publica, por nombre y formato o, si el nombre está en otro idioma, con IA (marcados con IA✦).</span>
       </div>
       <div className="cc-barra-sup">
         <input className="cc-filtro" value={filtro} onChange={e => setFiltro(e.target.value)} placeholder="Buscar marca…" />
