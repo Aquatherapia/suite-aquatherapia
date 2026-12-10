@@ -525,8 +525,11 @@ export async function revisarMarca(slug: string, hasta?: number): Promise<{ conf
 }
 
 // Las marcas que ya se han revisado alguna vez: las que repasa la revisión automática de cada mañana
+// Todas las marcas de la página, también las que nunca se han revisado a mano
+// (antes solo entraban las ya revisadas y las nuevas se quedaban en «Sin revisar todavía»)
 export async function marcasYaRevisadas(): Promise<{ slug: string; nombre: string }[]> {
   const config = await leerConfig();
   const marcas = await todasLasMarcas(config, await leerC24());
-  return marcas.filter(m => config.resultados[m.slug]).map(m => ({ slug: m.slug, nombre: m.nombre }));
+  const vistas = new Set<string>();
+  return marcas.filter(m => m.slug && !vistas.has(m.slug) && vistas.add(m.slug)).map(m => ({ slug: m.slug, nombre: m.nombre }));
 }
