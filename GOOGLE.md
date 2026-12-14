@@ -4,6 +4,7 @@ La Suite usa una sola cuenta de Google (la que gestiona las fichas y tiene acces
 
 ## Qué hace
 - **Datos de Google** (`/datos-google`): ficha (Business Profile Performance API), Search Console (Search Analytics) y GA4 (Data API). Por defecto 28 días comparados con los 28 anteriores. La posición media no se muestra con menos de 100 impresiones.
+- **Panel SEO semanal** (`/seo-semanal`): los dos negocios a la vez, últimos 7 días (terminando hace 3) frente a los 7 anteriores, con botón para ir semanas atrás. Posiciones de las palabras clave que se siguen (Search Console; la lista se edita en el panel y se guarda en KV `seo-semanal-palabras`), las que más suben y bajan, visitas orgánicas (GA4, canal «Organic Search»), y llamadas y WhatsApp: de la ficha (`CALL_CLICKS`, `MESSAGING_CLICKS`) y de la web (eventos de GA4 cuyo nombre lleva whatsapp, llamada, teléfono, phone o call). Cada bloque falla por separado. DinoRANK no está conectado todavía: su API es privada y hace falta su documentación.
 - **Responder reseñas de Google**: lista las reseñas reales de la ficha (My Business API v4), la IA redacta la respuesta, se edita y se publica (o se cambia/borra) en Google.
 - **Post para Google Business**: el texto se puede editar y publicar como novedad en la ficha (localPosts, sin foto).
 

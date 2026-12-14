@@ -32,7 +32,7 @@ const METRICAS_FICHA = [
   "CALL_CLICKS",
   "WEBSITE_CLICKS",
   "BUSINESS_DIRECTION_REQUESTS",
-  "BUSINESS_CONVERSATIONS",
+  "MESSAGING_CLICKS",
   "BUSINESS_BOOKINGS",
 ] as const;
 
@@ -106,7 +106,7 @@ async function datosFicha(a: AjustesNegocio, dias: number): Promise<Datos> {
       kpi("Clics a la web", ["WEBSITE_CLICKS"]),
       kpi("Llamadas", ["CALL_CLICKS"]),
       kpi("Cómo llegar", ["BUSINESS_DIRECTION_REQUESTS"]),
-      kpi("Mensajes", ["BUSINESS_CONVERSATIONS"]),
+      kpi("WhatsApp y mensajes", ["MESSAGING_CLICKS"], "Clics en el botón de mensajes de la ficha (WhatsApp, si está puesto)"),
       kpi("Reservas", ["BUSINESS_BOOKINGS"]),
     ].filter((k, i) => i < 4 || (k.actual ?? 0) + (k.anterior ?? 0) > 0),
     serie: { nombre: "Visualizaciones por día", formato: "num", puntos },

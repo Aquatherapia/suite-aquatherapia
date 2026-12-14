@@ -21,6 +21,7 @@ export const ICONOS = {
   novedades: ic(<><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" /></>),
   reclamaciones: ic(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>),
   datos: ic(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
+  seo: ic(<><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /><path d="M7.5 12l2-2 1.5 1.5 2.5-3" /></>),
   enlace: ic(<><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>),
   pedido: ic(<><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6L5 3H2" /><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /></>),
   menu: ic(<><path d="M4 7h16M4 12h16M4 17h16" /></>),
@@ -62,6 +63,7 @@ export const GRUPOS: { titulo: string; herramientas: Herramienta[] }[] = [
   {
     titulo: "Google",
     herramientas: [
+      { href: "/seo-semanal", icono: "seo", corto: "SEO semanal", nombre: "Panel SEO semanal", desc: "Posiciones de las palabras clave, visitas orgánicas y llamadas y WhatsApp de los dos negocios, semana contra semana." },
       { href: "/datos-google", icono: "datos", corto: "Datos de Google", nombre: "Datos de Google", desc: "La ficha, Search Console y Analytics de cada negocio: cifras de 28 días comparadas con el periodo anterior." },
       { href: "/responder-resenas", icono: "resenas", corto: "Reseñas de Google", nombre: "Responder reseñas de Google", desc: "Las reseñas de las fichas, con respuesta de la IA que se edita y se publica desde aquí." },
       { href: "/google-business", icono: "google", corto: "Posts de Google", nombre: "Post para Google Business", desc: "Texto para una novedad del Perfil de Empresa, que se puede publicar directamente en la ficha." },
