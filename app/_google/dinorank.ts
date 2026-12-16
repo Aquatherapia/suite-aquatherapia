@@ -110,8 +110,9 @@ function historial(o: Obj): { fecha: string; pos: number | null }[] {
  *   "2026-11-16": "21", …, ini: "13" } }] }. Solo trae hoy, ayer y el mismo día de los meses anteriores; «100» es que no sale.
  */
 function leerFormatoDinorank(dominio: string, json: unknown, fin: string, finAnterior: string): DatosDino | null {
-  const data = esObj(json) ? json.data : null;
-  if (!Array.isArray(data) || !data.some((o) => esObj(o) && esObj(o.posicion))) return null;
+  // La lista no viene directamente en `data` (va dentro de algún objeto): se busca la que tenga keyword y posicion
+  const data = buscarLista(json);
+  if (!data || !data.some((o) => esObj(o.posicion))) return null;
   const vistas = new Set<string>();
   const palabras: PosicionDino[] = [];
   let fecha: string | undefined;
