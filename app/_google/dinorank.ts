@@ -140,7 +140,8 @@ export function leerTracking(dominio: string, json: unknown, fin: string, finAnt
 }
 
 export async function trackingDinorank(dominio: string, fin: string, finAnterior: string): Promise<DatosDino> {
-  const clave = process.env.DINORANK_API_KEY;
+  // Sin espacios, saltos de línea ni comillas que se cuelen al pegarla en Vercel
+  const clave = process.env.DINORANK_API_KEY?.trim().replace(/^["']|["']$/g, "");
   if (!clave) throw new Error("Falta la clave de DinoRANK: añade DINORANK_API_KEY en Vercel (DinoRANK › Perfil › API).");
   const res = await fetch(`${BASE}/tracking`, {
     method: "POST",
@@ -158,7 +159,10 @@ export async function trackingDinorank(dominio: string, fin: string, finAnterior
   }
   if (!res.ok || (esObj(json) && json.ok === false)) {
     const err = esObj(json) && esObj(json.error) ? (json.error as Obj) : {};
-    if (res.status === 401) throw new Error("DinoRANK no acepta la clave (DINORANK_API_KEY). Revísala en DinoRANK › Perfil › API.");
+    if (res.status === 401)
+      throw new Error(
+        `DinoRANK no acepta la clave (DINORANK_API_KEY)${err.message ? `: «${String(err.message)}»` : ""}. Revísala en DinoRANK › Perfil › API.`
+      );
     throw new Error(`DinoRANK: ${String(err.message ?? `error ${res.status}`)}`);
   }
   return leerTracking(dominio, json, fin, finAnterior);
