@@ -119,11 +119,13 @@ function leerFormatoDinorank(dominio: string, json: unknown, fin: string, finAnt
   let fechaAnterior: string | undefined;
   const grupos = new Set<string>();
   for (const o of data) if (esObj(o) && typeof o.nombre_grupo === "string" && o.nombre_grupo.trim() && o.nombre_grupo !== "zzz") grupos.add(o.nombre_grupo.trim());
-  for (const o of data) {
+  // DinoRANK repite palabras (misma palabra con otra URL o en móvil): una fila por palabra, primero la de ordenador
+  const ordenada = [...data].sort((x, y) => Number(esObj(y) && y.fuente === "pc") - Number(esObj(x) && x.fuente === "pc"));
+  for (const o of ordenada) {
     if (!esObj(o) || typeof o.keyword !== "string") continue;
     const palabra = o.keyword.trim();
-    const clave = `${palabra.toLowerCase()}|${o.fuente ?? ""}`;
-    if (!palabra || vistas.has(clave)) continue; // DinoRANK repite alguna palabra
+    const clave = normalizarTexto(palabra);
+    if (!palabra || vistas.has(clave)) continue;
     vistas.add(clave);
     const pos = esObj(o.posicion) ? (o.posicion as Obj) : {};
     const fechas = Object.keys(pos).filter((k) => RE_FECHA.test(k)).sort();
