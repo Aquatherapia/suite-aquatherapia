@@ -135,6 +135,11 @@ export function leerTracking(dominio: string, json: unknown, fin: string, finAnt
     palabras.push({ palabra, url, actual, anterior, volumen });
   }
   if (!palabras.length) return { dominio, palabras: [], sinReconocer: JSON.stringify(json).slice(0, 1500) };
+  // Hay palabras pero no se ha encontrado ninguna posición: se enseña cómo viene una para ajustar la lectura
+  if (palabras.every((x) => x.actual === null && x.anterior === null)) {
+    const raiz = esObj(json) ? Object.keys(json).join(", ") : Array.isArray(json) ? "lista" : typeof json;
+    return { dominio, palabras: [], sinReconocer: `Raíz: ${raiz}\nPrimeras palabras: ${JSON.stringify(lista.slice(0, 2)).slice(0, 2500)}` };
+  }
   palabras.sort((x, y) => (x.actual ?? 999) - (y.actual ?? 999) || x.palabra.localeCompare(y.palabra));
   return { dominio, fecha, fechaAnterior, palabras };
 }
