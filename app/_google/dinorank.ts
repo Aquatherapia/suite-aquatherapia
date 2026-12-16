@@ -24,6 +24,7 @@ export function dominioDeSitio(sitio?: string) {
 
 export type PosicionDino = {
   palabra: string;
+  grupo?: string; // grupo de DinoRANK (en la tienda, la marca)
   url?: string;
   actual: number | null; // null: fuera del top 100 o sin dato
   anterior: number | null;
@@ -33,6 +34,8 @@ export type DatosDino = {
   dominio: string;
   fecha?: string; // última fecha con dato
   fechaAnterior?: string;
+  /** De dónde sale la posición anterior: copia guardada por la Suite o fecha que trae DinoRANK */
+  origenAnterior?: "copia" | "dinorank";
   palabras: PosicionDino[];
   sinReconocer?: string; // trozo de la respuesta si no se ha sabido leer
 };
@@ -49,7 +52,7 @@ function numero(v: unknown): number | null {
 /** 0, negativa o mayor de 100 es «no posiciona». */
 function posicion(v: unknown): number | null {
   const n = numero(v);
-  return n !== null && n > 0 && n <= 100 ? n : null;
+  return n !== null && n > 0 && n < 100 ? n : null; // DinoRANK pone 100 cuando no sale
 }
 
 const CLAVE_PALABRA = /^(keyword|kw|keyword_?name|palabra(_?clave)?|query|term|busqueda|search)$/i;
@@ -101,8 +104,61 @@ function historial(o: Obj): { fecha: string; pos: number | null }[] {
   return salida.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
+/**
+ * Formato real de /api/v1/tracking (visto el 16/12/2026):
+ * { ok, data: [{ keyword, vol_busquedas, url, fuente: "pc", nombre_grupo, posicion: { "2026-12-16": "15", "2026-12-15": "15",
+ *   "2026-11-16": "21", …, ini: "13" } }] }. Solo trae hoy, ayer y el mismo día de los meses anteriores; «100» es que no sale.
+ */
+function leerFormatoDinorank(dominio: string, json: unknown, fin: string, finAnterior: string): DatosDino | null {
+  const data = esObj(json) ? json.data : null;
+  if (!Array.isArray(data) || !data.some((o) => esObj(o) && esObj(o.posicion))) return null;
+  const vistas = new Set<string>();
+  const palabras: PosicionDino[] = [];
+  let fecha: string | undefined;
+  let fechaAnterior: string | undefined;
+  const grupos = new Set<string>();
+  for (const o of data) if (esObj(o) && typeof o.nombre_grupo === "string" && o.nombre_grupo.trim() && o.nombre_grupo !== "zzz") grupos.add(o.nombre_grupo.trim());
+  for (const o of data) {
+    if (!esObj(o) || typeof o.keyword !== "string") continue;
+    const palabra = o.keyword.trim();
+    const clave = `${palabra.toLowerCase()}|${o.fuente ?? ""}`;
+    if (!palabra || vistas.has(clave)) continue; // DinoRANK repite alguna palabra
+    vistas.add(clave);
+    const pos = esObj(o.posicion) ? (o.posicion as Obj) : {};
+    const fechas = Object.keys(pos).filter((k) => RE_FECHA.test(k)).sort();
+    const hasta = (f: string) => [...fechas].reverse().find((x) => x <= f);
+    const fa = hasta(fin) ?? fechas[fechas.length - 1];
+    const fb = hasta(finAnterior);
+    if (fa && (!fecha || fa > fecha)) fecha = fa;
+    if (fb && (!fechaAnterior || fb > fechaAnterior)) fechaAnterior = fb;
+    let grupo = typeof o.nombre_grupo === "string" && o.nombre_grupo.trim() && o.nombre_grupo !== "zzz" ? o.nombre_grupo.trim() : undefined;
+    // Sin grupo en DinoRANK: si la palabra lleva el nombre de un grupo (una marca), va a ese
+    if (!grupo) grupo = [...grupos].find((g) => normalizarTexto(palabra).includes(normalizarTexto(g)));
+    palabras.push({
+      palabra,
+      grupo,
+      url: typeof o.url === "string" && o.url ? o.url : undefined,
+      actual: fa ? posicion(pos[fa]) : null,
+      anterior: fb ? posicion(pos[fb]) : null,
+      volumen: numero(o.vol_busquedas) ?? undefined,
+    });
+  }
+  palabras.sort((x, y) => (x.actual ?? 999) - (y.actual ?? 999) || x.palabra.localeCompare(y.palabra));
+  return { dominio, fecha, fechaAnterior, origenAnterior: "dinorank", palabras };
+}
+
+const normalizarTexto = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
 /** Lee la respuesta de /tracking. `fin` y `finAnterior`: últimos días de cada semana (AAAA-MM-DD). */
 export function leerTracking(dominio: string, json: unknown, fin: string, finAnterior: string): DatosDino {
+  const propio = leerFormatoDinorank(dominio, json, fin, finAnterior);
+  if (propio) return propio;
   const lista = buscarLista(json);
   if (!lista || !lista.length) return { dominio, palabras: [], sinReconocer: JSON.stringify(json).slice(0, 1500) };
   let fecha: string | undefined;
@@ -170,5 +226,40 @@ export async function trackingDinorank(dominio: string, fin: string, finAnterior
       );
     throw new Error(`DinoRANK: ${String(err.message ?? `error ${res.status}`)}`);
   }
-  return leerTracking(dominio, json, fin, finAnterior);
+  const datos = leerTracking(dominio, json, fin, finAnterior);
+  if (datos.palabras.length) await conCopiaSemanal(datos, finAnterior);
+  return datos;
+}
+
+// ── Copia diaria en KV ──
+// DinoRANK solo da hoy, ayer y un mes atrás. Para comparar con hace 7 días, la Suite guarda cada día
+// las posiciones (una copia por dominio y día, 120 días) y usa la de hace una semana cuando la tiene.
+const K_COPIA = (dominio: string, fecha: string) => `dinorank-posiciones:${dominio}:${fecha}`;
+const clavePalabra = (p: PosicionDino) => p.palabra.toLowerCase();
+
+async function conCopiaSemanal(d: DatosDino, finAnterior: string) {
+  try {
+    const { kv } = await import("@vercel/kv");
+    if (d.fecha) {
+      const copia: Record<string, number | null> = {};
+      for (const p of d.palabras) copia[clavePalabra(p)] = p.actual;
+      await kv.set(K_COPIA(d.dominio, d.fecha), copia, { ex: 120 * 86400 });
+    }
+    // La copia de hace 7 días, o la más cercana de los dos días de alrededor
+    const base = new Date(finAnterior + "T00:00:00Z");
+    for (const desfase of [0, -1, 1, -2, 2]) {
+      const f = new Date(base);
+      f.setUTCDate(f.getUTCDate() + desfase);
+      const iso = f.toISOString().slice(0, 10);
+      const ant = await kv.get<Record<string, number | null>>(K_COPIA(d.dominio, iso));
+      if (ant) {
+        for (const p of d.palabras) p.anterior = clavePalabra(p) in ant ? ant[clavePalabra(p)] : null;
+        d.fechaAnterior = iso;
+        d.origenAnterior = "copia";
+        return;
+      }
+    }
+  } catch {
+    /* sin KV (en local): se queda la fecha que trae DinoRANK */
+  }
 }

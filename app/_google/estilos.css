@@ -86,3 +86,6 @@ a.gg-btn { display: inline-block; background: var(--marino); color: #fff; text-d
 /* Panel SEO semanal */
 .gg-sub { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 6px 0 10px; }
 .gg-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+.gg-grupo { border-top: 1px solid var(--border); padding: 8px 0; }
+.gg-grupo summary { cursor: pointer; font-size: 14px; padding: 4px 0; }
+.gg-grupo[open] summary { margin-bottom: 6px; }
