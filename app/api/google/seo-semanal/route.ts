@@ -83,11 +83,12 @@ async function datosPosiciones(a: AjustesNegocio, p: { actual: Rango; anterior: 
   if (!a.sitio) throw new Error("Falta elegir la propiedad de Search Console en «Conexión con Google».");
   const sitio = a.sitio;
   const rango = (x: Rango) => ({ startDate: x.inicio, endDate: x.fin });
-  const [tot, totAnt, qAct, qAnt] = await Promise.all([
+  const [tot, totAnt, qAct, qAnt, qPag] = await Promise.all([
     consultaSC(sitio, rango(p.actual)),
     consultaSC(sitio, rango(p.anterior)),
     consultaSC(sitio, { ...rango(p.actual), dimensions: ["query"], rowLimit: 5000 }),
     consultaSC(sitio, { ...rango(p.anterior), dimensions: ["query"], rowLimit: 5000 }),
+    consultaSC(sitio, { ...rango(p.actual), dimensions: ["query", "page"], rowLimit: 5000 }),
   ]);
 
   // Por búsqueda, sin acentos ni mayúsculas: «estética» y «estetica» se suman en la misma fila
@@ -150,6 +151,26 @@ async function datosPosiciones(a: AjustesNegocio, p: { actual: Rango; anterior: 
       };
     });
 
+  // Oportunidades: búsquedas en el puesto 4–15 con impresiones suficientes. Subir al top 3 es lo que más clics da,
+  // y es más fácil desde ahí que desde la segunda página. Se dice qué página sale para saber cuál tocar.
+  const paginaDe = new Map<string, { pagina: string; imp: number }>();
+  for (const f of qPag) {
+    const k = normalizar(f.keys![0]);
+    const x = paginaDe.get(k);
+    if (!x || f.impressions > x.imp) paginaDe.set(k, { pagina: f.keys![1], imp: f.impressions });
+  }
+  const oportunidades = [...act.values()]
+    .filter((f) => f.impressions >= MIN_IMPRESIONES && f.position >= 3.5 && f.position < 15.5)
+    .sort((x, y) => y.impressions - x.impressions)
+    .slice(0, 12)
+    .map((f) => ({
+      palabra: f.keys![0],
+      posicion: Math.round(f.position * 10) / 10,
+      impresiones: f.impressions,
+      clics: f.clicks,
+      pagina: paginaDe.get(f.keys![0])?.pagina ?? null,
+    }));
+
   const t = tot[0];
   const ta = totAnt[0];
   return {
@@ -160,6 +181,7 @@ async function datosPosiciones(a: AjustesNegocio, p: { actual: Rango; anterior: 
     top,
     suben,
     bajan,
+    oportunidades,
   };
 }
 
@@ -193,7 +215,7 @@ async function datosWeb(a: AjustesNegocio, p: { actual: Rango; anterior: Rango }
     { startDate: p.anterior.inicio, endDate: p.anterior.fin, name: "anterior" },
   ];
   const tienda = negocio === "tienda";
-  const [organico, eventos] = await Promise.all([
+  const [organico, eventos, salientes] = await Promise.all([
     llamarGoogle<InformeGA>("ga", url, {
       method: "POST",
       body: {
@@ -218,6 +240,25 @@ async function datosWeb(a: AjustesNegocio, p: { actual: Rango; anterior: Rango }
         limit: 50,
       },
     }),
+    // La medición mejorada de GA4 guarda los clics a otras webs (evento «click» con su enlace): los de wa.me o
+    // api.whatsapp.com son WhatsApp aunque la web no tenga un evento propio. Los «tel:» solo salen si alguien los etiqueta.
+    llamarGoogle<InformeGA>("ga", url, {
+      method: "POST",
+      body: {
+        dateRanges: rangos,
+        dimensions: [{ name: "linkUrl" }],
+        metrics: [{ name: "eventCount" }],
+        dimensionFilter: {
+          andGroup: {
+            expressions: [
+              { filter: { fieldName: "eventName", stringFilter: { matchType: "EXACT", value: "click" } } },
+              { filter: { fieldName: "linkUrl", stringFilter: { matchType: "PARTIAL_REGEXP", value: "wa\\.me|whatsapp|^tel:", caseSensitive: false } } },
+            ],
+          },
+        },
+        limit: 50,
+      },
+    }).catch(() => ({}) as InformeGA),
   ]);
 
   const fo = filasGA(organico);
@@ -236,7 +277,25 @@ async function datosWeb(a: AjustesNegocio, p: { actual: Rango; anterior: Rango }
     else x.actual += Number(f.eventCount);
     porEvento.set(n, x);
   }
-  const lista = [...porEvento.entries()].map(([evento, x]) => ({ evento, tipo: RE_WHATSAPP.test(evento) ? "whatsapp" : "llamada", ...x }));
+  const lista: { evento: string; tipo: string; actual: number; anterior: number; medicionMejorada?: boolean }[] = [...porEvento.entries()].map(
+    ([evento, x]) => ({ evento, tipo: RE_WHATSAPP.test(evento) ? "whatsapp" : "llamada", ...x })
+  );
+  // Clics salientes a WhatsApp o al teléfono (medición mejorada). Solo cuentan si la web no tiene ya un evento propio
+  // de ese tipo, para no sumar dos veces el mismo clic.
+  const porTipoSaliente = { whatsapp: { actual: 0, anterior: 0 }, llamada: { actual: 0, anterior: 0 } };
+  for (const f of filasGA(salientes)) {
+    const enlace = String(f.linkUrl ?? "");
+    const tipo = /^tel:/i.test(enlace) ? "llamada" : "whatsapp";
+    const x = porTipoSaliente[tipo];
+    if (f.dateRange === "anterior") x.anterior += Number(f.eventCount);
+    else x.actual += Number(f.eventCount);
+  }
+  for (const tipo of ["whatsapp", "llamada"] as const) {
+    const x = porTipoSaliente[tipo];
+    const yaHay = lista.some((e) => e.tipo === tipo && (e.actual > 0 || e.anterior > 0));
+    if (!yaHay && (x.actual > 0 || x.anterior > 0))
+      lista.push({ evento: tipo === "whatsapp" ? "click (enlace a WhatsApp)" : "click (enlace tel:)", tipo, ...x, medicionMejorada: true });
+  }
   const suma = (tipo: string): Par =>
     lista.filter((e) => e.tipo === tipo).reduce((s, e) => ({ actual: s.actual! + e.actual, anterior: s.anterior! + e.anterior }), { actual: 0, anterior: 0 } as Par);
 
@@ -293,6 +352,65 @@ async function datosFicha(a: AjustesNegocio, p: { actual: Rango; anterior: Rango
   };
 }
 
+// ───────────── Avisos: lo que ha caído y conviene mirar ─────────────
+const CAIDA = 0.2; // −20 % o más
+const MIN_BASE = 10; // con menos de 10 la semana anterior, un −20 % es ruido
+
+type Aviso = { tipo: "caida" | "top10"; texto: string; detalle?: string[] };
+
+function avisosDe(
+  posiciones: Bloque<Awaited<ReturnType<typeof datosPosiciones>>>,
+  web: Bloque<Awaited<ReturnType<typeof datosWeb>>>,
+  ficha: Bloque<Awaited<ReturnType<typeof datosFicha>>>,
+  dinorank: Bloque<Awaited<ReturnType<typeof trackingDinorank>>> | null
+): Aviso[] {
+  const avisos: Aviso[] = [];
+  const pct = (x: number) => `${Math.round(x * 100).toLocaleString("es-ES")} %`;
+  const num = (x: number, eur?: boolean) => (eur ? `${Math.round(x).toLocaleString("es-ES")} €` : Math.round(x).toLocaleString("es-ES"));
+  const caida = (nombre: string, par: Par | null | undefined, eur?: boolean) => {
+    if (!par || par.anterior === null || par.actual === null || par.anterior < MIN_BASE) return;
+    const c = (par.actual - par.anterior) / par.anterior;
+    if (c <= -CAIDA) avisos.push({ tipo: "caida", texto: `${nombre}: ${num(par.anterior, eur)} → ${num(par.actual, eur)} (${pct(c)})` });
+  };
+  if (ficha.ok) {
+    caida("Llamadas desde la ficha", ficha.datos.llamadas);
+    caida("WhatsApp desde la ficha", ficha.datos.whatsapp);
+  }
+  if (web.ok) {
+    caida("Llamadas desde la web", web.datos.llamadasWeb);
+    caida("WhatsApp desde la web", web.datos.whatsappWeb);
+    caida("Sesiones desde Google", web.datos.sesiones);
+    caida("Ingresos orgánicos", web.datos.ingresos, true);
+  }
+  if (posiciones.ok) {
+    caida("Clics en Google", posiciones.datos.clics);
+    const fuera = posiciones.datos.seguidas.filter(
+      (f) => f.posicion.anterior !== null && f.posicion.anterior <= 10 && f.posicion.actual !== null && f.posicion.actual > 10
+    );
+    if (fuera.length)
+      avisos.push({
+        tipo: "top10",
+        texto: `${fuera.length === 1 ? "Una palabra que seguimos sale" : `${fuera.length} palabras que seguimos salen`} del top 10 en Search Console`,
+        detalle: fuera.map((f) => `${f.palabra}: ${f.posicion.anterior!.toLocaleString("es-ES")} → ${f.posicion.actual!.toLocaleString("es-ES")}`),
+      });
+  }
+  if (dinorank?.ok) {
+    const d = dinorank.datos;
+    const fuera = d.palabras
+      .filter((f) => f.anterior !== null && f.anterior <= 10 && (f.actual === null || f.actual > 10))
+      .sort((x, y) => (y.volumen ?? 0) - (x.volumen ?? 0));
+    if (fuera.length)
+      avisos.push({
+        tipo: "top10",
+        texto: `${fuera.length === 1 ? "Una palabra sale" : `${fuera.length} palabras salen`} del top 10 en DinoRANK${d.fechaAnterior ? ` desde el ${d.fechaAnterior.slice(8, 10)}/${d.fechaAnterior.slice(5, 7)}` : ""}`,
+        detalle: fuera
+          .slice(0, 10)
+          .map((f) => `${f.palabra}${f.grupo ? ` (${f.grupo})` : ""}: ${f.anterior} → ${f.actual ?? "+100"}${f.volumen ? ` · ${f.volumen.toLocaleString("es-ES")} búsq./mes` : ""}`),
+      });
+  }
+  return avisos;
+}
+
 // ───────────── Rutas ─────────────
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
@@ -316,7 +434,8 @@ export async function GET(req: NextRequest) {
           bloque(() => datosFicha(a, p)),
           dinorankConfigurado() ? bloque(() => trackingDinorank(dominio, finDino, finDinoAnt)) : Promise.resolve(null),
         ]);
-        return { negocio: n, nombre: NOMBRE_NEGOCIO[n], palabras: palabras[n], posiciones, web, ficha, dinorank };
+        const avisos = avisosDe(posiciones, web, ficha, dinorank);
+        return { negocio: n, nombre: NOMBRE_NEGOCIO[n], palabras: palabras[n], avisos, posiciones, web, ficha, dinorank };
       })
     );
     return Response.json({

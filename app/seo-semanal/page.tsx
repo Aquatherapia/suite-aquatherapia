@@ -16,6 +16,7 @@ type Posiciones = {
   top: FilaPalabra[];
   suben: Movida[];
   bajan: Movida[];
+  oportunidades: { palabra: string; posicion: number; impresiones: number; clics: number; pagina: string | null }[];
 };
 type Web = {
   sesiones: Par;
@@ -24,7 +25,7 @@ type Web = {
   ingresos: Par | null;
   llamadasWeb: Par;
   whatsappWeb: Par;
-  eventos: { evento: string; tipo: string; actual: number; anterior: number }[];
+  eventos: { evento: string; tipo: string; actual: number; anterior: number; medicionMejorada?: boolean }[];
 };
 type Ficha = { llamadas: Par; whatsapp: Par; clicsWeb: Par; comoLlegar: Par };
 type FilaDino = { palabra: string; grupo?: string; url?: string; actual: number | null; anterior: number | null; volumen?: number };
@@ -40,6 +41,7 @@ type DatosNegocio = {
   negocio: Negocio;
   nombre: string;
   palabras: string[];
+  avisos?: { tipo: "caida" | "top10"; texto: string; detalle?: string[] }[];
   posiciones: Bloque<Posiciones>;
   web: Bloque<Web>;
   ficha: Bloque<Ficha>;
@@ -320,6 +322,145 @@ function PanelDinorank({ b }: { b: Bloque<Dino> }) {
   );
 }
 
+const rutaDe = (url: string | null | undefined) => {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    return decodeURIComponent(u.pathname) || "/";
+  } catch {
+    return url;
+  }
+};
+
+function Avisos({ avisos }: { avisos: NonNullable<DatosNegocio["avisos"]> }) {
+  if (!avisos.length)
+    return (
+      <div className="gg-aviso gg-aviso-ok" style={{ marginBottom: 14 }}>
+        ✓ Sin caídas importantes esta semana (nada baja un 20 % o más y ninguna palabra seguida sale del top 10).
+      </div>
+    );
+  return (
+    <div className="gg-aviso gg-aviso-error" style={{ marginBottom: 14 }}>
+      <b>Para mirar esta semana</b>
+      <ul className="gg-avisos">
+        {avisos.map((a) => (
+          <li key={a.texto}>
+            {a.tipo === "caida" ? "▼ " : "⚠ "}
+            {a.texto}
+            {a.detalle && a.detalle.length > 0 && (
+              <details>
+                <summary className="gg-gris">ver cuáles</summary>
+                <ul>
+                  {a.detalle.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      <span className="gg-gris">Avisa cuando algo cae un 20 % o más (si la semana anterior había al menos 10) o una palabra sale del top 10.</span>
+    </div>
+  );
+}
+
+function Oportunidades({ pos, dino, min }: { pos: Posiciones | null; dino: Dino | null; min: number }) {
+  const gsc = pos?.oportunidades ?? [];
+  const dn = (dino?.palabras ?? [])
+    .filter((f) => f.actual !== null && f.actual >= 4 && f.actual <= 15 && (f.volumen ?? 0) > 0)
+    .sort((x, y) => (y.volumen ?? 0) - (x.volumen ?? 0))
+    .slice(0, 12);
+  if (!gsc.length && !dn.length) return null;
+  return (
+    <div className="gg-panel">
+      <h2>Qué página tocar: palabras a punto de entrar en el top 3</h2>
+      {gsc.length > 0 && (
+        <>
+          <h3 className="gg-sub" style={{ marginTop: 0 }}>
+            Según Search Console (búsquedas reales de esta semana)
+          </h3>
+          <div className="gg-tabla-wrap">
+            <table className="gg-tabla">
+              <thead>
+                <tr>
+                  <th>Búsqueda</th>
+                  <th className="n">Posición</th>
+                  <th className="n">Impresiones</th>
+                  <th className="n">Clics</th>
+                  <th>Página que sale</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gsc.map((o) => (
+                  <tr key={o.palabra}>
+                    <td>{o.palabra}</td>
+                    <td className="n">{formatear(o.posicion, "pos")}</td>
+                    <td className="n">{formatear(o.impresiones, "num")}</td>
+                    <td className="n">{formatear(o.clics, "num")}</td>
+                    <td className="gg-url">
+                      {o.pagina ? (
+                        <a href={o.pagina} target="_blank" rel="noreferrer">
+                          {rutaDe(o.pagina)}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {dn.length > 0 && (
+        <>
+          <h3 className="gg-sub">Según DinoRANK (puesto 4 a 15, por búsquedas al mes)</h3>
+          <div className="gg-tabla-wrap">
+            <table className="gg-tabla">
+              <thead>
+                <tr>
+                  <th>Palabra clave</th>
+                  <th className="n">Posición</th>
+                  <th className="n">Búsquedas/mes</th>
+                  <th>Página que sale</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dn.map((f) => (
+                  <tr key={f.palabra}>
+                    <td>
+                      {f.palabra}
+                      {f.grupo && <span className="gg-gris"> · {f.grupo}</span>}
+                    </td>
+                    <td className="n">{f.actual}</td>
+                    <td className="n">{formatear(f.volumen ?? null, "num")}</td>
+                    <td className="gg-url">
+                      {f.url ? (
+                        <a href={f.url} target="_blank" rel="noreferrer">
+                          {rutaDe(f.url)}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <p className="gg-panel-nota">
+        Del puesto 4 al 15 es donde más rinde mejorar: el top 3 se lleva la mayoría de los clics. Search Console: posición media con {min} impresiones o
+        más. Qué hacer en la página: que la búsqueda esté en el título y el H1, ampliar el texto con lo que pregunta la gente y enlazarla desde otras
+        páginas. Para medir el efecto de un cambio, mirar 28 días.
+      </p>
+    </div>
+  );
+}
+
 function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; onGuardado: () => void }) {
   const pos = d.posiciones;
   const web = d.web;
@@ -327,6 +468,7 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
   return (
     <section style={{ marginBottom: 28 }}>
       <h2 style={{ fontFamily: "var(--titulos)", fontSize: 20, margin: "0 0 12px" }}>{d.nombre}</h2>
+      {d.avisos && <Avisos avisos={d.avisos} />}
 
       {/* Contactos: lo que más importa */}
       <h3 className="gg-sub">Llamadas y WhatsApp</h3>
@@ -355,6 +497,11 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
       {web.ok && web.datos.eventos.length === 0 && (
         <p className="gg-panel-nota" style={{ marginTop: -6, marginBottom: 14 }}>
           En Analytics no hay ningún evento de llamada ni de WhatsApp en estas dos semanas: la web no los está midiendo.
+        </p>
+      )}
+      {web.ok && web.datos.eventos.length > 0 && !web.datos.eventos.some((e) => e.tipo === "llamada") && (
+        <p className="gg-panel-nota" style={{ marginTop: -6, marginBottom: 14 }}>
+          Los clics en el teléfono de la web no se miden: hace falta una etiqueta en Tag Manager (ver GOOGLE.md).
         </p>
       )}
 
@@ -429,6 +576,8 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
             </div>
           )}
 
+          <Oportunidades pos={pos.datos} dino={d.dinorank?.ok ? d.dinorank.datos : null} min={min} />
+
           <div className="gg-panel">
             <h2>Búsquedas que más clics traen</h2>
             <TablaPalabras filas={pos.datos.top} min={min} />
@@ -452,6 +601,7 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
                 <tr key={e.evento}>
                   <td>
                     {e.evento} <span className="gg-gris">· {e.tipo === "whatsapp" ? "WhatsApp" : "llamada"}</span>
+                    {e.medicionMejorada && <span className="gg-gris"> · medición mejorada de GA4</span>}
                   </td>
                   <td className="n">{formatear(e.actual, "num")}</td>
                   <td className="n">{formatear(e.anterior, "num")}</td>
@@ -459,7 +609,10 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
               ))}
             </tbody>
           </table>
-          <p className="gg-panel-nota">Se cuentan los eventos cuyo nombre lleva «whatsapp», «llamada», «teléfono», «phone» o «call».</p>
+          <p className="gg-panel-nota">
+            Se cuentan los eventos cuyo nombre lleva «whatsapp», «llamada», «teléfono», «phone» o «call». Si la web no tiene uno propio, se usan los clics a
+            enlaces de WhatsApp (wa.me) o de teléfono que guarda la medición mejorada de GA4.
+          </p>
         </div>
       )}
     </section>
