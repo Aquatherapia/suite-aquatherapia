@@ -284,7 +284,7 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
       {/* Contactos: lo que más importa */}
       <h3 className="gg-sub">Llamadas y WhatsApp</h3>
       {!ficha.ok && <AvisoError b={ficha} />}
-      {!web.ok && <AvisoError b={web} />}
+      {!web.ok && !(!ficha.ok && ficha.error === web.error) && <AvisoError b={web} />}
       <div className="gg-kpis">
         {ficha.ok && (
           <>
@@ -313,7 +313,7 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
 
       {/* Visitas orgánicas */}
       <h3 className="gg-sub">Visitas desde Google (orgánico)</h3>
-      {!pos.ok && <AvisoError b={pos} />}
+      {!pos.ok && !(!web.ok && web.error === pos.error) && !(!ficha.ok && ficha.error === pos.error) && <AvisoError b={pos} />}
       <div className="gg-kpis">
         {pos.ok && (
           <>

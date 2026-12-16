@@ -97,7 +97,9 @@ export function Cambio({ actual, anterior, formato, mejorSiBaja }: { actual: num
     dif = (actual - anterior) / anterior;
     texto = `${dif >= 0 ? "+" : ""}${(dif * 100).toLocaleString("es-ES", { maximumFractionDigits: 0 })} %`;
   }
-  if (Math.abs(dif) < 1e-9) return <span className="gg-kpi-cambio">igual</span>;
+  // Lo que se redondea a 0 (+0 %, +0 pts) es «igual»
+  const umbral = formato === "pct" ? 0.0005 : formato === "pos" ? 0.05 : 0.005;
+  if (Math.abs(dif) < umbral) return <span className="gg-kpi-cambio">igual</span>;
   const mejora = mejorSiBaja ? dif < 0 : dif > 0;
   return (
     <span className={`gg-kpi-cambio ${mejora ? "gg-sube" : "gg-baja"}`}>
