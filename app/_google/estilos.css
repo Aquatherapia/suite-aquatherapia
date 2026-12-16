@@ -89,3 +89,11 @@ a.gg-btn { display: inline-block; background: var(--marino); color: #fff; text-d
 .gg-grupo { border-top: 1px solid var(--border); padding: 8px 0; }
 .gg-grupo summary { cursor: pointer; font-size: 14px; padding: 4px 0; }
 .gg-grupo[open] summary { margin-bottom: 6px; }
+.gg-aviso-ok { background: #effaf3; border-color: #c9ecd6; }
+.gg-avisos { margin: 6px 0 8px; padding-left: 4px; list-style: none; }
+.gg-avisos > li { margin: 4px 0; }
+.gg-avisos details { margin: 2px 0 0 18px; }
+.gg-avisos details summary { cursor: pointer; font-size: 12px; }
+.gg-avisos details ul { margin: 4px 0; padding-left: 16px; }
+.gg-url { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.gg-url a { color: var(--azul); }
