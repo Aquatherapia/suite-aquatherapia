@@ -43,6 +43,7 @@ const HERRAMIENTAS: [string, string][] = [
   ["/api/google/resenas", "Google: reseñas"],
   ["/api/google/ajustes", "Google: ajustes"],
   ["/api/google/desconectar", "Google: desconectar"],
+  ["/api/google/seo-semanal", "Panel SEO semanal"],
   ["/api/google", "Google"],
   ["/api/informes", "Informe mensual"],
   ["/api/margen-productos", "Margen de cada producto"],
