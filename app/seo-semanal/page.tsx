@@ -27,11 +27,13 @@ type Web = {
   eventos: { evento: string; tipo: string; actual: number; anterior: number }[];
 };
 type Ficha = { llamadas: Par; whatsapp: Par; clicsWeb: Par; comoLlegar: Par };
+type FilaDino = { palabra: string; grupo?: string; url?: string; actual: number | null; anterior: number | null; volumen?: number };
 type Dino = {
   dominio: string;
   fecha?: string;
   fechaAnterior?: string;
-  palabras: { palabra: string; url?: string; actual: number | null; anterior: number | null; volumen?: number }[];
+  origenAnterior?: "copia" | "dinorank";
+  palabras: FilaDino[];
   sinReconocer?: string;
 };
 type DatosNegocio = {
@@ -191,6 +193,39 @@ function EditorPalabras({ negocio, palabras, onGuardado }: { negocio: Negocio; p
   );
 }
 
+function TablaDino({ filas }: { filas: FilaDino[] }) {
+  const conVolumen = filas.some((x) => x.volumen);
+  return (
+    <div className="gg-tabla-wrap">
+      <table className="gg-tabla">
+        <thead>
+          <tr>
+            <th>Palabra clave</th>
+            <th className="n">Posición</th>
+            <th className="n">Antes</th>
+            {conVolumen && <th className="n">Búsquedas/mes</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((x) => (
+            <tr key={x.palabra}>
+              <td>
+                {x.palabra}
+                {x.url && <div className="gg-gris" style={{ fontSize: 11 }}>{x.url.replace(/^https?:\/\/(www\.)?[^/]+/, "") || "/"}</div>}
+              </td>
+              <td className="n">
+                <Puesto par={{ actual: x.actual, anterior: x.anterior }} />
+              </td>
+              <td className="n gg-gris">{x.anterior === null ? "+100" : formatear(x.anterior, "pos")}</td>
+              {conVolumen && <td className="n">{formatear(x.volumen ?? null, "num")}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function PanelDinorank({ b }: { b: Bloque<Dino> }) {
   const [todas, setTodas] = useState(false);
   if (!b.ok)
@@ -219,6 +254,18 @@ function PanelDinorank({ b }: { b: Bloque<Dino> }) {
   const suben = p.filter((x) => x.actual !== null && (x.anterior === null || x.actual < x.anterior)).length;
   const bajan = p.filter((x) => x.anterior !== null && (x.actual === null || x.actual > x.anterior)).length;
   const visibles = todas ? p : p.slice(0, 25);
+  // Por grupo de DinoRANK (en la tienda, la marca); los grupos con más palabras en el top 10, primero
+  const mapa = new Map<string, FilaDino[]>();
+  for (const x of p) {
+    const g = x.grupo ?? "Sin grupo";
+    mapa.set(g, [...(mapa.get(g) ?? []), x]);
+  }
+  const grupos = [...mapa.entries()].sort((a, b) => {
+    if (a[0] === "Sin grupo") return 1;
+    if (b[0] === "Sin grupo") return -1;
+    const t = (l: FilaDino[]) => l.filter((x) => x.actual !== null && x.actual <= 10).length;
+    return t(b[1]) - t(a[1]) || a[0].localeCompare(b[0]);
+  });
   return (
     <div className="gg-panel">
       <h2>Posiciones en DinoRANK</h2>
@@ -233,41 +280,41 @@ function PanelDinorank({ b }: { b: Bloque<Dino> }) {
           <span className="gg-kpi-cambio">de {p.length} palabras seguidas</span>
         </div>
       </div>
-      <div className="gg-tabla-wrap">
-        <table className="gg-tabla">
-          <thead>
-            <tr>
-              <th>Palabra clave</th>
-              <th className="n">Posición</th>
-              <th className="n">Hace 7 días</th>
-              {p.some((x) => x.volumen) && <th className="n">Búsquedas/mes</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {visibles.map((x) => (
-              <tr key={x.palabra}>
-                <td>
-                  {x.palabra}
-                  {x.url && <div className="gg-gris" style={{ fontSize: 11 }}>{x.url.replace(/^https?:\/\/(www\.)?/, "")}</div>}
-                </td>
-                <td className="n">
-                  <Puesto par={{ actual: x.actual, anterior: x.anterior }} />
-                </td>
-                <td className="n gg-gris">{x.anterior === null ? "+100" : formatear(x.anterior, "pos")}</td>
-                {p.some((y) => y.volumen) && <td className="n">{formatear(x.volumen ?? null, "num")}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {p.length > 25 && (
-        <button className="gg-sec" style={{ width: "auto", marginTop: 10, padding: "7px 12px", fontSize: 13 }} onClick={() => setTodas(!todas)}>
-          {todas ? "Ver solo las 25 primeras" : `Ver las ${p.length}`}
-        </button>
+      {grupos.length > 1 ? (
+        grupos.map(([g, filas]) => {
+          const top10 = filas.filter((x) => x.actual !== null && x.actual <= 10).length;
+          const sub = filas.filter((x) => x.actual !== null && (x.anterior === null || x.actual < x.anterior)).length;
+          const baj = filas.filter((x) => x.anterior !== null && (x.actual === null || x.actual > x.anterior)).length;
+          return (
+            <details key={g} className="gg-grupo">
+              <summary>
+                <b>{g}</b>
+                <span className="gg-gris">
+                  {" "}
+                  · {filas.length} palabras · {top10} en el top 10
+                </span>
+                {sub > 0 && <span className="gg-sube"> · ▲ {sub}</span>}
+                {baj > 0 && <span className="gg-baja"> · ▼ {baj}</span>}
+              </summary>
+              <TablaDino filas={filas} />
+            </details>
+          );
+        })
+      ) : (
+        <>
+          <TablaDino filas={visibles} />
+          {p.length > 25 && (
+            <button className="gg-sec" style={{ width: "auto", marginTop: 10, padding: "7px 12px", fontSize: 13 }} onClick={() => setTodas(!todas)}>
+              {todas ? "Ver solo las 25 primeras" : `Ver las ${p.length}`}
+            </button>
+          )}
+        </>
       )}
       <p className="gg-panel-nota">
         Posición exacta que mide DinoRANK cada día en Google España ({d.dominio}){d.fecha ? `, a ${fechaCorta(d.fecha)}` : ""}
         {d.fechaAnterior ? `, frente al ${fechaCorta(d.fechaAnterior)}` : ""}. «—» o «+100»: fuera de las 100 primeras.
+        {d.origenAnterior === "dinorank" &&
+          " DinoRANK solo da hoy, ayer y el mismo día de meses anteriores: la Suite guarda una copia cada día y, en cuanto tenga la de hace una semana, compara con esa."}
       </p>
     </div>
   );
