@@ -208,7 +208,7 @@ function PanelDinorank({ b }: { b: Bloque<Dino> }) {
         <div className="gg-aviso gg-aviso-error">
           DinoRANK ha respondido, pero la Suite no reconoce el formato de los datos de {d.dominio}. Hay que ajustar la lectura con esta muestra:
         </div>
-        <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", maxHeight: 240, overflow: "auto", background: "var(--bg)", padding: 10, borderRadius: 8 }}>
+        <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", maxHeight: 360, overflow: "auto", background: "var(--bg)", padding: 10, borderRadius: 8 }}>
           {d.sinReconocer}
         </pre>
       </div>
