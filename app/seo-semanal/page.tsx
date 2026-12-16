@@ -27,8 +27,28 @@ type Web = {
   eventos: { evento: string; tipo: string; actual: number; anterior: number }[];
 };
 type Ficha = { llamadas: Par; whatsapp: Par; clicsWeb: Par; comoLlegar: Par };
-type DatosNegocio = { negocio: Negocio; nombre: string; palabras: string[]; posiciones: Bloque<Posiciones>; web: Bloque<Web>; ficha: Bloque<Ficha> };
-type Respuesta = { periodo: { actual: { inicio: string; fin: string }; anterior: { inicio: string; fin: string } }; minImpresiones: number; negocios: DatosNegocio[] };
+type Dino = {
+  dominio: string;
+  fecha?: string;
+  fechaAnterior?: string;
+  palabras: { palabra: string; url?: string; actual: number | null; anterior: number | null; volumen?: number }[];
+  sinReconocer?: string;
+};
+type DatosNegocio = {
+  negocio: Negocio;
+  nombre: string;
+  palabras: string[];
+  posiciones: Bloque<Posiciones>;
+  web: Bloque<Web>;
+  ficha: Bloque<Ficha>;
+  dinorank: Bloque<Dino> | null;
+};
+type Respuesta = {
+  periodo: { actual: { inicio: string; fin: string }; anterior: { inicio: string; fin: string } };
+  dinorank: { configurado: boolean; fin: string; finAnterior: string };
+  minImpresiones: number;
+  negocios: DatosNegocio[];
+};
 
 type Vista = "los-dos" | Negocio;
 
@@ -171,6 +191,88 @@ function EditorPalabras({ negocio, palabras, onGuardado }: { negocio: Negocio; p
   );
 }
 
+function PanelDinorank({ b }: { b: Bloque<Dino> }) {
+  const [todas, setTodas] = useState(false);
+  if (!b.ok)
+    return (
+      <div className="gg-panel">
+        <h2>Posiciones en DinoRANK</h2>
+        <AvisoError b={b} />
+      </div>
+    );
+  const d = b.datos;
+  if (d.sinReconocer)
+    return (
+      <div className="gg-panel">
+        <h2>Posiciones en DinoRANK</h2>
+        <div className="gg-aviso gg-aviso-error">
+          DinoRANK ha respondido, pero la Suite no reconoce el formato de los datos de {d.dominio}. Hay que ajustar la lectura con esta muestra:
+        </div>
+        <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all", maxHeight: 240, overflow: "auto", background: "var(--bg)", padding: 10, borderRadius: 8 }}>
+          {d.sinReconocer}
+        </pre>
+      </div>
+    );
+  const p = d.palabras;
+  const enTop = (n: number) => p.filter((x) => x.actual !== null && x.actual <= n).length;
+  const enTopAnt = (n: number) => p.filter((x) => x.anterior !== null && x.anterior <= n).length;
+  const suben = p.filter((x) => x.actual !== null && (x.anterior === null || x.actual < x.anterior)).length;
+  const bajan = p.filter((x) => x.anterior !== null && (x.actual === null || x.actual > x.anterior)).length;
+  const visibles = todas ? p : p.slice(0, 25);
+  return (
+    <div className="gg-panel">
+      <h2>Posiciones en DinoRANK</h2>
+      <div className="gg-kpis" style={{ marginBottom: 12 }}>
+        <Kpi nombre="En el top 3" par={{ actual: enTop(3), anterior: enTopAnt(3) }} />
+        <Kpi nombre="En el top 10" par={{ actual: enTop(10), anterior: enTopAnt(10) }} />
+        <div className="gg-kpi">
+          <div className="gg-kpi-nombre">Movimiento</div>
+          <div className="gg-kpi-valor" style={{ fontSize: 20 }}>
+            <span className="gg-sube">▲ {suben}</span> <span className="gg-baja">▼ {bajan}</span>
+          </div>
+          <span className="gg-kpi-cambio">de {p.length} palabras seguidas</span>
+        </div>
+      </div>
+      <div className="gg-tabla-wrap">
+        <table className="gg-tabla">
+          <thead>
+            <tr>
+              <th>Palabra clave</th>
+              <th className="n">Posición</th>
+              <th className="n">Hace 7 días</th>
+              {p.some((x) => x.volumen) && <th className="n">Búsquedas/mes</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {visibles.map((x) => (
+              <tr key={x.palabra}>
+                <td>
+                  {x.palabra}
+                  {x.url && <div className="gg-gris" style={{ fontSize: 11 }}>{x.url.replace(/^https?:\/\/(www\.)?/, "")}</div>}
+                </td>
+                <td className="n">
+                  <Puesto par={{ actual: x.actual, anterior: x.anterior }} />
+                </td>
+                <td className="n gg-gris">{x.anterior === null ? "+100" : formatear(x.anterior, "pos")}</td>
+                {p.some((y) => y.volumen) && <td className="n">{formatear(x.volumen ?? null, "num")}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {p.length > 25 && (
+        <button className="gg-sec" style={{ width: "auto", marginTop: 10, padding: "7px 12px", fontSize: 13 }} onClick={() => setTodas(!todas)}>
+          {todas ? "Ver solo las 25 primeras" : `Ver las ${p.length}`}
+        </button>
+      )}
+      <p className="gg-panel-nota">
+        Posición exacta que mide DinoRANK cada día en Google España ({d.dominio}){d.fecha ? `, a ${fechaCorta(d.fecha)}` : ""}
+        {d.fechaAnterior ? `, frente al ${fechaCorta(d.fechaAnterior)}` : ""}. «—» o «+100»: fuera de las 100 primeras.
+      </p>
+    </div>
+  );
+}
+
 function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; onGuardado: () => void }) {
   const pos = d.posiciones;
   const web = d.web;
@@ -230,10 +332,11 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
       </div>
 
       {/* Posiciones */}
+      {d.dinorank && <PanelDinorank b={d.dinorank} />}
       {pos.ok && (
         <>
           <div className="gg-panel">
-            <h2>Palabras clave que seguimos</h2>
+            <h2>Palabras clave que seguimos (Search Console)</h2>
             <TablaPalabras filas={pos.datos.seguidas} min={min} />
             <p className="gg-panel-nota">
               Posición media en Google según Search Console; entre paréntesis, la semana anterior. La posición solo sale con {min} impresiones o más en la
@@ -405,6 +508,11 @@ export default function SeoSemanalPage() {
             en cerrar las cifras de Search Console y de la ficha. Para medir el efecto de un cambio, mejor 28 días en{" "}
             <a href="/datos-google">Datos de Google</a>.
           </p>
+          {!datos.dinorank.configurado && (
+            <div className="gg-aviso" style={{ marginBottom: 16 }}>
+              Las posiciones de DinoRANK salen cuando se añada su clave en Vercel como <code>DINORANK_API_KEY</code> (DinoRANK › Perfil › API).
+            </div>
+          )}
           {visibles.map((n) => (
             <SeccionNegocio key={n.negocio} d={n} min={datos.minImpresiones} onGuardado={() => setRecarga((x) => x + 1)} />
           ))}

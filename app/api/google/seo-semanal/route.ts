@@ -1,8 +1,11 @@
 // Panel SEO semanal: posiciones (Search Console), visitas orgánicas (GA4) y llamadas y WhatsApp
 // (ficha de Google y eventos de la web), los últimos 7 días frente a los 7 anteriores, para los dos negocios.
 import { NextRequest } from "next/server";
+import { dinorankConfigurado, dominioDeSitio, trackingDinorank } from "../../../_google/dinorank";
 import {
   AjustesNegocio,
+  haceDias,
+  isoDia,
   leerAjustes,
   llamarGoogle,
   Negocio,
@@ -22,6 +25,9 @@ const PALABRAS_INICIO: Record<Negocio, string[]> = {
   aquatherapia: ["spa salamanca", "masajes salamanca", "circuito termal salamanca", "centro de estetica salamanca", "tarjeta regalo spa salamanca", "aquatherapia"],
   tienda: ["la tienda de cosmeticos", "tienda de cosmeticos salamanca", "cosmetica profesional", "cosmetica profesional online"],
 };
+
+// Dominio de cada negocio en DinoRANK si no hay propiedad de Search Console elegida
+const DOMINIO: Record<Negocio, string> = { tienda: "latiendadecosmeticos.com", aquatherapia: "spasalamanca.com" };
 
 async function kv() {
   const { kv } = await import("@vercel/kv");
@@ -297,18 +303,28 @@ export async function GET(req: NextRequest) {
     const [ajustes, palabras] = await Promise.all([leerAjustes(), leerPalabras()]);
     // Search Console y la ficha tardan unos días en cerrar las cifras: la semana termina hace 3 días
     const p = periodos(7, 3 + atras * 7);
+    // DinoRANK mide cada día: hoy (o el día de la semana elegida) frente a 7 días antes
+    const finDino = isoDia(haceDias(atras * 7));
+    const finDinoAnt = isoDia(haceDias(atras * 7 + 7));
     const negocios = await Promise.all(
       elegidos.map(async (n) => {
         const a = ajustes[n] ?? {};
-        const [posiciones, web, ficha] = await Promise.all([
+        const dominio = dominioDeSitio(a.sitio) ?? DOMINIO[n];
+        const [posiciones, web, ficha, dinorank] = await Promise.all([
           bloque(() => datosPosiciones(a, p, palabras[n])),
           bloque(() => datosWeb(a, p, n)),
           bloque(() => datosFicha(a, p)),
+          dinorankConfigurado() ? bloque(() => trackingDinorank(dominio, finDino, finDinoAnt)) : Promise.resolve(null),
         ]);
-        return { negocio: n, nombre: NOMBRE_NEGOCIO[n], palabras: palabras[n], posiciones, web, ficha };
+        return { negocio: n, nombre: NOMBRE_NEGOCIO[n], palabras: palabras[n], posiciones, web, ficha, dinorank };
       })
     );
-    return Response.json({ periodo: p, minImpresiones: MIN_IMPRESIONES, negocios });
+    return Response.json({
+      periodo: p,
+      dinorank: { configurado: dinorankConfigurado(), fin: finDino, finAnterior: finDinoAnt },
+      minImpresiones: MIN_IMPRESIONES,
+      negocios,
+    });
   } catch (e) {
     return respuestaError(e);
   }
