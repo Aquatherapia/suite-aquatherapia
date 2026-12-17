@@ -50,7 +50,7 @@ export type ResultadoTfidf = {
 };
 export type FilaSC = { palabra: string; clics?: number; impresiones?: number; posicion?: number; ctr?: number; url?: string };
 export type ResultadoSC = { url: string; desde: string; hasta: string; filas: FilaSC[]; sinReconocer?: string; crudo: string };
-export type Canibalizacion = { palabra: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number }[] };
+export type Canibalizacion = { palabra: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number; dispositivos?: string[] }[] };
 
 const K_PALABRA = /^(keyword|keywords?_?name|kw|palabra(_?clave)?|query|term|busqueda|búsqueda|search_?term|text|texto)$/i;
 const K_VOLUMEN = /^(vol|volume|volumen|search_?volume|vol_?busquedas|busquedas|búsquedas|avg_?monthly_?searches|monthly_?searches_?avg|searches|sv)$/i;
@@ -567,7 +567,10 @@ function listaConMetricas(json: unknown): Obj[] {
   const mirar = (v: unknown, prof: number) => {
     if (prof > 7) return;
     const candidatos = Array.isArray(v) ? v : esObj(v) ? Object.entries(v).map(([k, x]) => (esObj(x) && !campo(x, K_PALABRA) ? { keyword: k, ...x } : x)) : [];
-    const objs = candidatos.filter(esObj).filter((o) => campo(o, K_PALABRA) && (campo(o, K_IMPR) || campo(o, K_CLICS)));
+    // Las filas por día («2026-07-07») no son búsquedas
+    const objs = candidatos
+      .filter(esObj)
+      .filter((o) => campo(o, K_PALABRA) && !/^\d{4}-\d{2}-\d{2}$/.test(String(campo(o, K_PALABRA)![1])) && (campo(o, K_IMPR) || campo(o, K_CLICS)));
     if (objs.length > mejor.length) mejor = objs;
     (Array.isArray(v) ? v.slice(0, 20) : esObj(v) ? Object.values(v) : []).forEach((x) => mirar(x, prof + 1));
   };
@@ -576,7 +579,11 @@ function listaConMetricas(json: unknown): Obj[] {
 }
 
 export function leerSearchConsole(url: string, desde: string, hasta: string, json: unknown): ResultadoSC {
-  const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 12_000);
+  // Estructura de cada bloque de «data» por separado (el de días ocupa mucho y tapa el resto)
+  const data = esObj(json) && esObj(json.data) ? json.data : json;
+  const bloques = esObj(data) ? Object.entries(data).map(([k, v]) => `${k}: ${estructura(v, 1, 4)}`).join("\n") : estructura(json);
+  const sinDias = esObj(data) ? Object.fromEntries(Object.entries(data).filter(([k]) => k !== "global")) : data;
+  const crudo = (bloques + "\n\n" + JSON.stringify(sinDias, null, 1)).slice(0, 12_000);
   const filas: FilaSC[] = listaConMetricas(json)
     .map((o) => {
       const ctr = num(o, K_CTR);
@@ -612,6 +619,41 @@ export function leerSearchConsole(url: string, desde: string, hasta: string, jso
 /** Grupos «búsqueda → varias URLs nuestras». */
 export function leerCanibalizaciones(json: unknown): { grupos: Canibalizacion[]; crudo: string } {
   const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 8_000);
+  // Formato real de DinoRANK: data.arrayCanibaliza { "búsqueda-#-MOBILE": { urls: { url: posición } } }
+  const data = esObj(json) && esObj(json.data) ? json.data : null;
+  if (data && esObj(data.arrayCanibaliza)) {
+    const sinParametros = (u: string) => u.split(/[?#]/)[0];
+    const porPalabra = new Map<string, Map<string, { url: string; posicion?: number; dispositivos: string[] }>>();
+    for (const [clave, v] of Object.entries(data.arrayCanibaliza)) {
+      const [palabra, dispositivo = ""] = clave.split("-#-");
+      const urls = esObj(v) && esObj(v.urls) ? v.urls : esObj(v) ? v : {};
+      const mapa = porPalabra.get(palabra.trim().toLowerCase()) ?? new Map();
+      for (const [u, pos] of Object.entries(urls)) {
+        if (!/^https?:\/\//.test(u)) continue;
+        const limpia = sinParametros(u);
+        const p = aNumero(pos) ?? undefined;
+        const ya = mapa.get(limpia) ?? { url: limpia, posicion: p, dispositivos: [] };
+        if (p !== undefined && (ya.posicion === undefined || p < ya.posicion)) ya.posicion = p;
+        const d = dispositivo.toLowerCase();
+        const nombre = d === "mobile" ? "móvil" : d === "desktop" ? "ordenador" : d === "tablet" ? "tablet" : d;
+        if (nombre && !ya.dispositivos.includes(nombre)) ya.dispositivos.push(nombre);
+        mapa.set(limpia, ya);
+      }
+      porPalabra.set(palabra.trim().toLowerCase(), mapa);
+    }
+    const grupos: Canibalizacion[] = [];
+    for (const [palabra, mapa] of porPalabra)
+      // Solo si son páginas distintas (la misma con parámetros de campaña no cuenta)
+      if (mapa.size >= 2)
+        grupos.push({
+          palabra,
+          urls: [...mapa.values()]
+            .sort((a, b) => (a.posicion ?? 999) - (b.posicion ?? 999))
+            .slice(0, 10)
+            .map((x) => ({ url: x.url, posicion: x.posicion, dispositivos: x.dispositivos })),
+        });
+    return { grupos, crudo };
+  }
   const grupos: Canibalizacion[] = [];
   const urlsDe = (v: unknown): Canibalizacion["urls"] => {
     const lista = Array.isArray(v) ? v : esObj(v) ? Object.entries(v).map(([k, x]) => (/^https?:/.test(k) ? (esObj(x) ? { url: k, ...x } : { url: k }) : x)) : [];

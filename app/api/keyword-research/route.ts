@@ -27,8 +27,8 @@ const K_HISTORIAL = "kr:historial";
 const K_LISTA = "kr:lista";
 const K_FICHAS = "kr:fichas";
 const K_POSICIONES = "kr:posiciones";
-const K_SC = (url: string) => `kr:v${VERSION}:sc:${url}`;
-const K_CANIBAL = (dominio: string) => `kr:v${VERSION}:canibal:${dominio}`;
+const K_SC = (url: string) => `kr:v${VERSION}:sc2:${url}`;
+const K_CANIBAL = (dominio: string) => `kr:v${VERSION}:canibal2:${dominio}`;
 
 // Nuestros proyectos en DinoRANK
 const DOMINIOS: { dominio: string; negocio: "tienda" | "aquatherapia" }[] = [
