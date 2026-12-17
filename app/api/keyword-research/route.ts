@@ -10,9 +10,10 @@ export const maxDuration = 60;
 
 const DIAS_COPIA = 30;
 const K_BUSQUEDA = (pais: string, p: string) => `kr:busqueda:${pais}:${normalizar(p)}`;
-const K_TFIDF = (pais: string, p: string) => `kr:tfidf:${pais}:${normalizar(p)}`;
+const K_TFIDF = (pais: string, p: string, url: string) => `kr:tfidf:${pais}:${normalizar(p)}${url ? `:${url}` : ""}`;
 const K_HISTORIAL = "kr:historial";
 const K_LISTA = "kr:lista";
+const K_FICHAS = "kr:fichas";
 const K_POSICIONES = "kr:posiciones";
 
 // Nuestros proyectos en DinoRANK
@@ -36,6 +37,9 @@ export type EnLista = {
   desde?: string; // búsqueda de la que salió
   fecha: string;
 };
+export type Relacionada = { palabra: string; volumen?: number; dificultad?: number; competencia?: number | string; cpc?: number };
+/** Ficha de keyword research, como la hoja de José Carlos: keyword principal, URL, semánticas y relacionadas con competencia. */
+export type Ficha = { keyword: string; url?: string; pais: string; semanticas: string[]; relacionadas: Relacionada[]; fecha: string };
 export type Posicion = { pos: number | null; dominio: string; negocio: string; url?: string };
 
 async function kv() {
@@ -88,12 +92,12 @@ async function posiciones(): Promise<Record<string, Posicion[]>> {
 }
 
 export async function GET() {
-  const [historial, lista] = await Promise.all([leer<EnHistorial[]>(K_HISTORIAL), leer<EnLista[]>(K_LISTA)]);
-  return Response.json({ configurado: dinorankConfigurado(), paises: PAISES, historial: historial ?? [], lista: lista ?? [], diasCopia: DIAS_COPIA });
+  const [historial, lista, fichas] = await Promise.all([leer<EnHistorial[]>(K_HISTORIAL), leer<EnLista[]>(K_LISTA), leer<Ficha[]>(K_FICHAS)]);
+  return Response.json({ configurado: dinorankConfigurado(), paises: PAISES, historial: historial ?? [], lista: lista ?? [], fichas: fichas ?? [], diasCopia: DIAS_COPIA });
 }
 
 export async function POST(req: NextRequest) {
-  let cuerpo: { accion?: string; palabra?: unknown; pais?: unknown; forzar?: boolean };
+  let cuerpo: { accion?: string; palabra?: unknown; pais?: unknown; url?: unknown; forzar?: boolean };
   try {
     cuerpo = await req.json();
   } catch {
@@ -106,10 +110,11 @@ export async function POST(req: NextRequest) {
 
   try {
     if (cuerpo.accion === "tfidf") {
-      const clave = K_TFIDF(pais, palabra);
+      const url = /^https?:\/\/\S+$/.test(String(cuerpo.url ?? "").trim()) ? String(cuerpo.url).trim().slice(0, 300) : "";
+      const clave = K_TFIDF(pais, palabra, url);
       const copia = !cuerpo.forzar ? await leer<Copia<ResultadoTfidf>>(clave) : null;
       if (copia) return Response.json({ tfidf: copia.datos, fecha: copia.fecha, desdeCopia: true });
-      const json = await llamarDinorank("tfidf", { keyword: palabra, country: pais, language: "es" }, 55_000);
+      const json = await llamarDinorank("tfidf", { keyword: palabra, country: pais, language: "es", ...(url ? { url } : {}) }, 55_000);
       const tfidf = leerTfidf(palabra, json);
       const fecha = new Date().toISOString();
       if (!tfidf.sinReconocer) await guardar(clave, { fecha, datos: tfidf }, DIAS_COPIA);
@@ -153,10 +158,49 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** Guarda «Mi lista» de palabras elegidas. */
+function limpiarFichas(fichas: unknown[]): Ficha[] {
+  const n = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : undefined);
+  const vistas = new Set<string>();
+  const limpias: Ficha[] = [];
+  for (const x of fichas.slice(0, 150)) {
+    if (typeof x !== "object" || !x) continue;
+    const o = x as Record<string, unknown>;
+    const keyword = limpiar(o.keyword).toLowerCase();
+    const pais = paisDe(o.pais);
+    if (!keyword || vistas.has(pais + normalizar(keyword))) continue;
+    vistas.add(pais + normalizar(keyword));
+    const url = String(o.url ?? "").trim().slice(0, 300);
+    limpias.push({
+      keyword,
+      url: url || undefined,
+      pais,
+      semanticas: (Array.isArray(o.semanticas) ? o.semanticas : []).map(limpiar).filter(Boolean).slice(0, 300),
+      relacionadas: (Array.isArray(o.relacionadas) ? o.relacionadas : [])
+        .filter((r): r is Record<string, unknown> => typeof r === "object" && !!r)
+        .map((r) => ({
+          palabra: limpiar(r.palabra).toLowerCase(),
+          volumen: n(r.volumen),
+          dificultad: n(r.dificultad),
+          cpc: n(r.cpc),
+          competencia: n(r.competencia) ?? (typeof r.competencia === "string" ? r.competencia.slice(0, 30) : undefined),
+        }))
+        .filter((r) => r.palabra)
+        .slice(0, 300),
+      fecha: typeof o.fecha === "string" ? o.fecha.slice(0, 10) : new Date().toISOString().slice(0, 10),
+    });
+  }
+  return limpias;
+}
+
+/** Guarda «Mi lista» de palabras elegidas o las fichas de keyword research (cada una, la lista entera). */
 export async function PUT(req: NextRequest) {
   try {
-    const { lista } = (await req.json()) as { lista?: unknown };
+    const { lista, fichas } = (await req.json()) as { lista?: unknown; fichas?: unknown };
+    if (Array.isArray(fichas)) {
+      const limpias = limpiarFichas(fichas);
+      await guardar(K_FICHAS, limpias);
+      return Response.json({ ok: true, fichas: limpias });
+    }
     if (!Array.isArray(lista)) return error("Falta la lista");
     const n = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : undefined);
     const vistas = new Set<string>();

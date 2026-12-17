@@ -283,111 +283,290 @@ function TablaIdeas({
   );
 }
 
-function PanelTfidf({ palabra, pais }: { palabra: string; pais: string }) {
-  const [datos, setDatos] = useState<{ tfidf: ResultadoTfidf; fecha: string; desdeCopia: boolean } | null>(null);
+type Relacionada = { palabra: string; volumen?: number; dificultad?: number; competencia?: number | string; cpc?: number };
+type Ficha = { keyword: string; url?: string; pais: string; semanticas: string[]; relacionadas: Relacionada[]; fecha: string };
+
+/** Ideas de todas las listas, sin repetir (la que trae más datos gana), por búsquedas de mayor a menor. */
+function ideasUnicas(r: ResultadoKR): Idea[] {
+  const vistas = new Map<string, Idea>();
+  const datos = (i: Idea) => Object.values(i).filter((x) => x !== undefined).length;
+  for (const l of r.listas)
+    for (const i of l.ideas) {
+      const k = normalizar(i.palabra);
+      const ya = vistas.get(k);
+      if (!ya || datos(i) > datos(ya)) vistas.set(k, i);
+    }
+  return [...vistas.values()].sort((a, b) => (b.volumen ?? -1) - (a.volumen ?? -1) || a.palabra.localeCompare(b.palabra));
+}
+
+const textoRelacionada = (i: Relacionada) => {
+  const partes = [
+    i.volumen !== undefined ? `${formatear(i.volumen, "num")} búsq.` : "",
+    i.dificultad !== undefined ? `dificultad ${dec(i.dificultad)}` : "",
+    i.competencia !== undefined ? `competencia ${comp(i.competencia)}` : "",
+  ].filter(Boolean);
+  return partes.length ? `${i.palabra} (${partes.join(" · ")})` : i.palabra;
+};
+
+/**
+ * Ficha de keyword research con el formato de la hoja de José Carlos: palabras clave semánticas (TF-IDF de DinoRANK),
+ * palabras clave relacionadas y competencia, URL y keyword principal. Se copia tal cual para pegar en Google Sheets.
+ */
+function PanelFicha({
+  r,
+  posiciones,
+  guardada,
+  onGuardar,
+}: {
+  r: ResultadoKR;
+  posiciones: Record<string, Posicion[]>;
+  guardada?: Ficha;
+  onGuardar: (f: Ficha) => Promise<void>;
+}) {
+  const ideas = useMemo(() => ideasUnicas(r), [r]);
+  const urlNuestra = (posiciones[normalizar(r.palabra)] ?? []).find((p) => p.url)?.url ?? "";
+  const [url, setUrl] = useState(guardada?.url ?? urlNuestra);
+  const [semanticas, setSemanticas] = useState<Termino[] | null>(guardada ? guardada.semanticas.map((t) => ({ termino: t, valores: {} })) : null);
+  const [tfidf, setTfidf] = useState<{ tfidf: ResultadoTfidf; fecha: string; desdeCopia: boolean } | null>(null);
+  const [selSem, setSelSem] = useState<Set<string>>(new Set(guardada?.semanticas ?? []));
+  const [selRel, setSelRel] = useState<Set<string>>(new Set(guardada ? guardada.relacionadas.map((x) => normalizar(x.palabra)) : ideas.map((i) => normalizar(i.palabra))));
+  const [ordenSem, setOrdenSem] = useState<"az" | "peso">("az");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    setDatos(null);
-    setError("");
-  }, [palabra, pais]);
+  const [aviso, setAviso] = useState("");
+  const [guardando, setGuardando] = useState(false);
 
-  async function pedir(forzar = false) {
+  async function sacarSemanticas(forzar = false) {
     setCargando(true);
     setError("");
     try {
-      const r = await fetch("/api/keyword-research", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "tfidf", palabra, pais, forzar }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "No se pudo hacer el análisis");
-      setDatos(d);
+      const res = await fetch("/api/keyword-research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "tfidf", palabra: r.palabra, pais: r.pais, url: url.trim(), forzar }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "No se pudieron sacar las palabras semánticas");
+      setTfidf(d);
+      if (!d.tfidf.sinReconocer) {
+        const lista: Termino[] = d.tfidf.terminos.filter((t: Termino) => normalizar(t.termino) !== normalizar(r.palabra));
+        setSemanticas(lista);
+        setSelSem(new Set(lista.map((t) => t.termino)));
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo hacer el análisis");
+      setError(e instanceof Error ? e.message : "No se pudieron sacar las palabras semánticas");
     } finally {
       setCargando(false);
     }
   }
 
-  const t = datos?.tfidf;
+  const peso = (t: Termino) => Object.values(t.valores)[0] ?? 0;
+  const semOrdenadas = semanticas ? [...semanticas].sort((a, b) => (ordenSem === "az" ? a.termino.localeCompare(b.termino, "es") : peso(b) - peso(a))) : [];
+  const semElegidas = semOrdenadas.filter((t) => selSem.has(t.termino)).map((t) => t.termino);
+  const relElegidas: Relacionada[] = ideas.filter((i) => selRel.has(normalizar(i.palabra)));
+
+  /** Filas como la hoja: Semánticas · Relacionadas y competencia · Url · Keyword principal */
+  function filas() {
+    const n = Math.max(semElegidas.length, relElegidas.length, 1);
+    const salida: string[][] = [["Palabras clave semanticas", "Palabras clave relacionadas y competencia", "Url", "Keyword principal"]];
+    for (let i = 0; i < n; i++) salida.push([semElegidas[i] ?? "", relElegidas[i] ? textoRelacionada(relElegidas[i]) : "", i === 0 ? url.trim() : "", i === 0 ? r.palabra : ""]);
+    return salida;
+  }
+  async function copiar() {
+    const tsv = filas()
+      .map((f) => f.map((c) => c.replace(/[\t\n]/g, " ")).join("\t"))
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setAviso("Copiada. En la hoja de Google, ponte en la celda de arriba a la izquierda y pega (Cmd+V).");
+    } catch {
+      setAviso("No se ha podido copiar: usa «Descargar CSV».");
+    }
+  }
+  async function guardar() {
+    setGuardando(true);
+    setAviso("");
+    try {
+      await onGuardar({ keyword: r.palabra, url: url.trim() || undefined, pais: r.pais, semanticas: semElegidas, relacionadas: relElegidas, fecha: new Date().toISOString().slice(0, 10) });
+      setAviso("Ficha guardada en «Fichas guardadas».");
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "No se pudo guardar la ficha");
+    } finally {
+      setGuardando(false);
+    }
+  }
+  const alternar = (set: Set<string>, k: string, fn: (s: Set<string>) => void) => {
+    const s = new Set(set);
+    if (s.has(k)) s.delete(k);
+    else s.add(k);
+    fn(s);
+  };
+
   return (
-    <div className="gg-panel">
-      <h2>Términos para el texto (TF-IDF)</h2>
-      {!datos && (
-        <>
-          <p className="gg-gris" style={{ fontSize: 13, margin: "0 0 10px" }}>
-            Las palabras que usan las páginas que salen arriba en Google para «{palabra}». Sirve para escribir o mejorar la página de esa búsqueda. Gasta una consulta de DinoRANK.
-          </p>
-          <button className="kr-peq" onClick={() => pedir()} disabled={cargando}>
-            {cargando ? "Analizando…" : "Analizar los términos"}
-          </button>
-        </>
-      )}
-      {error && <div className="gg-aviso gg-aviso-error" style={{ marginTop: 10 }}>{error}</div>}
-      {t && t.sinReconocer && (
-        <>
-          <div className="gg-aviso gg-aviso-error">DinoRANK ha respondido, pero la Suite no reconoce el formato. Muestra para ajustarlo:</div>
-          <pre className="kr-crudo">{t.sinReconocer}</pre>
-        </>
-      )}
-      {t && !t.sinReconocer && (
-        <>
-          {t.columnas.length ? (
-            <div className="gg-tabla-wrap" style={{ maxHeight: 420, overflow: "auto" }}>
-              <table className="gg-tabla">
-                <thead>
-                  <tr>
-                    <th>Término</th>
-                    {t.columnas.map((c) => (
-                      <th key={c} className="n">
-                        {c.replace(/_/g, " ")}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {t.terminos.map((x) => (
-                    <tr key={x.termino}>
-                      <td>{x.termino}</td>
-                      {t.columnas.map((c) => (
-                        <td key={c} className="n">
-                          {x.valores[c] === undefined ? "—" : dec(x.valores[c])}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="kr-nube">
-              {t.terminos.map((x) => (
-                <span key={x.termino}>{x.termino}</span>
-              ))}
+    <div className="gg-panel kr-ficha">
+      <h2>Ficha para tu hoja de keyword research</h2>
+      <div className="kr-ficha-cab">
+        <div>
+          <div className="kr-ficha-tit kr-naranja">Keyword principal</div>
+          <div className="kr-ficha-kw">{r.palabra}</div>
+        </div>
+        <div>
+          <div className="kr-ficha-tit kr-naranja">Url</div>
+          <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… (la página que va a posicionar esta palabra)" />
+          {urlNuestra && url !== urlNuestra && (
+            <button className="kr-enlace" style={{ fontSize: 12, color: "var(--azul)", marginTop: 4 }} onClick={() => setUrl(urlNuestra)}>
+              Usar la que sale en DinoRANK: {urlNuestra.replace(/^https?:\/\/(www\.)?/, "")}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="kr-ficha-cols">
+        <div>
+          <div className="kr-ficha-tit kr-verde">
+            Palabras clave semánticas {semanticas && <small>({selSem.size} de {semanticas.length})</small>}
+          </div>
+          {!semanticas && (
+            <div className="kr-ficha-vacia">
+              <p>Las saca DinoRANK (TF-IDF) de las páginas que salen arriba en Google{url.trim() ? " y de tu URL" : ""}. Gasta una consulta.</p>
+              <button className="kr-peq" onClick={() => sacarSemanticas()} disabled={cargando}>
+                {cargando ? "Sacando…" : "Sacar las semánticas"}
+              </button>
             </div>
           )}
-          <div className="gg-botones" style={{ marginTop: 10 }}>
-            <button
-              className="gg-sec kr-peq"
-              onClick={() => descargarCsv(`tfidf-${normalizar(palabra).replace(/ /g, "-")}.csv`, [["Término", ...t.columnas], ...t.terminos.map((x) => [x.termino, ...t.columnas.map((c) => x.valores[c])])])}
-            >
-              Descargar CSV
-            </button>
-            <span className="gg-periodo">
-              {datos!.desdeCopia ? "Copia guardada" : "Consultado"} el {fechaHora(datos!.fecha)}.{" "}
-              {datos!.desdeCopia && (
-                <button className="kr-enlace" style={{ color: "var(--azul)", fontSize: 12 }} onClick={() => pedir(true)} disabled={cargando}>
-                  Actualizar
-                </button>
+          {error && <div className="gg-aviso gg-aviso-error" style={{ marginTop: 8 }}>{error}</div>}
+          {tfidf?.tfidf.sinReconocer && (
+            <>
+              <div className="gg-aviso gg-aviso-error">DinoRANK ha respondido, pero la Suite no reconoce el formato. Muestra para ajustarlo:</div>
+              <pre className="kr-crudo">{tfidf.tfidf.sinReconocer}</pre>
+            </>
+          )}
+          {semanticas && (
+            <>
+              <div className="kr-ficha-acc">
+                <Segmentos
+                  opciones={[
+                    { valor: "az", nombre: "A-Z" },
+                    { valor: "peso", nombre: "Más importantes" },
+                  ]}
+                  valor={ordenSem}
+                  onChange={setOrdenSem}
+                />
+                <button className="kr-enlace" onClick={() => setSelSem(new Set(semanticas.map((t) => t.termino)))}>Todas</button>
+                <button className="kr-enlace" onClick={() => setSelSem(new Set())}>Ninguna</button>
+              </div>
+              <ul className="kr-ficha-lista">
+                {semOrdenadas.map((t) => (
+                  <li key={t.termino}>
+                    <label>
+                      <input type="checkbox" checked={selSem.has(t.termino)} onChange={() => alternar(selSem, t.termino, setSelSem)} /> {t.termino}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {(tfidf || guardada) && (
+                <p className="gg-periodo" style={{ marginTop: 6 }}>
+                  {tfidf ? `${tfidf.desdeCopia ? "Copia guardada" : "Consultado"} el ${fechaHora(tfidf.fecha)}. ` : "De la ficha guardada. "}
+                  <button className="kr-enlace" style={{ color: "var(--azul)", fontSize: 12 }} onClick={() => sacarSemanticas(!!tfidf)} disabled={cargando}>
+                    {cargando ? "Sacando…" : "Volver a sacar"}
+                  </button>
+                </p>
               )}
-            </span>
+            </>
+          )}
+        </div>
+        <div>
+          <div className="kr-ficha-tit kr-azul">
+            Palabras clave relacionadas y competencia <small>({selRel.size} de {ideas.length})</small>
           </div>
-          <details style={{ marginTop: 10 }}>
-            <summary className="gg-gris" style={{ fontSize: 12, cursor: "pointer" }}>
-              Ver respuesta de DinoRANK
-            </summary>
-            <pre className="kr-crudo">{t.crudo}</pre>
-          </details>
-        </>
+          {ideas.length ? (
+            <>
+              <div className="kr-ficha-acc">
+                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.map((i) => normalizar(i.palabra))))}>Todas</button>
+                <button className="kr-enlace" onClick={() => setSelRel(new Set())}>Ninguna</button>
+                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => (i.volumen ?? 0) > 0).map((i) => normalizar(i.palabra))))}>Solo con búsquedas</button>
+              </div>
+              <ul className="kr-ficha-lista">
+                {ideas.map((i) => {
+                  const k = normalizar(i.palabra);
+                  return (
+                    <li key={k}>
+                      <label>
+                        <input type="checkbox" checked={selRel.has(k)} onChange={() => alternar(selRel, k, setSelRel)} /> <span className="kr-ficha-pal">{i.palabra}</span>
+                        <span className="kr-ficha-met">
+                          {i.volumen !== undefined && <span className="gg-gris">{formatear(i.volumen, "num")}</span>}
+                          {i.dificultad !== undefined && <Dificultad v={i.dificultad} />}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <p className="gg-gris" style={{ fontSize: 13 }}>DinoRANK no ha devuelto palabras relacionadas.</p>
+          )}
+        </div>
+      </div>
+      <div className="gg-botones" style={{ marginTop: 14 }}>
+        <button className="kr-peq" onClick={copiar}>Copiar para Google Sheets</button>
+        <button className="gg-sec kr-peq" onClick={() => descargarCsv(`ficha-${normalizar(r.palabra).replace(/ /g, "-")}.csv`, filas())}>
+          Descargar CSV
+        </button>
+        <button className="gg-sec kr-peq" onClick={guardar} disabled={guardando}>
+          {guardando ? "Guardando…" : guardada ? "Guardar cambios" : "Guardar ficha"}
+        </button>
+      </div>
+      {aviso && <p className="gg-panel-nota" style={{ color: "var(--ink)" }}>{aviso}</p>}
+      <p className="gg-panel-nota">Se copia con las mismas columnas que tu hoja: semánticas, relacionadas y competencia (con búsquedas y dificultad), URL y keyword principal.</p>
+      {tfidf && !tfidf.tfidf.sinReconocer && (
+        <details style={{ marginTop: 8 }}>
+          <summary className="gg-gris" style={{ fontSize: 12, cursor: "pointer" }}>
+            Ver respuesta de DinoRANK (TF-IDF)
+          </summary>
+          <pre className="kr-crudo">{tfidf.tfidf.crudo}</pre>
+        </details>
       )}
+    </div>
+  );
+}
+
+function FichasGuardadas({ fichas, onAbrir, onBorrar }: { fichas: Ficha[]; onAbrir: (f: Ficha) => void; onBorrar: (f: Ficha) => void }) {
+  if (!fichas.length) return null;
+  return (
+    <div className="gg-panel">
+      <h2>Fichas guardadas ({fichas.length})</h2>
+      <div className="gg-tabla-wrap">
+        <table className="gg-tabla">
+          <thead>
+            <tr>
+              <th>Keyword principal</th>
+              <th className="kr-sec">Url</th>
+              <th className="n">Semánticas</th>
+              <th className="n">Relacionadas</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {fichas.map((f) => (
+              <tr key={f.pais + f.keyword}>
+                <td>
+                  <button className="kr-enlace" onClick={() => onAbrir(f)}>{f.keyword}</button>
+                  <div className="gg-gris" style={{ fontSize: 11 }}>
+                    {f.fecha.split("-").reverse().join("/")}
+                    {f.pais !== "es" ? ` · ${f.pais.toUpperCase()}` : ""}
+                  </div>
+                </td>
+                <td className="kr-sec gg-url">{f.url ? f.url.replace(/^https?:\/\/(www\.)?/, "") : "—"}</td>
+                <td className="n">{f.semanticas.length}</td>
+                <td className="n">{f.relacionadas.length}</td>
+                <td>
+                  <button className="kr-icono" onClick={() => onBorrar(f)} title="Borrar la ficha" aria-label="Borrar la ficha">✕</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -472,7 +651,9 @@ function MiLista({ lista, onCambiar }: { lista: EnLista[]; onCambiar: (l: EnList
 }
 
 export default function KeywordResearchPage() {
-  const [inicio, setInicio] = useState<{ configurado: boolean; paises: string[]; historial: EnHistorial[]; lista: EnLista[]; diasCopia: number } | null>(null);
+  const [inicio, setInicio] = useState<{ configurado: boolean; paises: string[]; historial: EnHistorial[]; lista: EnLista[]; fichas: Ficha[]; diasCopia: number } | null>(null);
+  const [fichas, setFichas] = useState<Ficha[]>([]);
+  const [abierta, setAbierta] = useState<{ ficha: Ficha; n: number } | null>(null);
   const [palabra, setPalabra] = useState("");
   const [pais, setPais] = useState("es");
   const [busqueda, setBusqueda] = useState<Busqueda | null>(null);
@@ -487,11 +668,13 @@ export default function KeywordResearchPage() {
       .then((d) => {
         setInicio(d);
         setLista(d.lista ?? []);
+        setFichas(d.fichas ?? []);
       })
       .catch(() => setError("No se pudo cargar el panel"));
   }, []);
 
-  async function buscar(p = palabra, pa = pais, forzar = false) {
+  async function buscar(p = palabra, pa = pais, forzar = false, ficha?: Ficha) {
+    setAbierta(ficha ? { ficha, n: Date.now() } : null);
     const limpia = p.replace(/\s+/g, " ").trim().toLowerCase();
     if (!limpia) return;
     setPalabra(limpia);
@@ -514,6 +697,14 @@ export default function KeywordResearchPage() {
       setCargando(false);
     }
   }
+
+  async function guardarFichas(nuevas: Ficha[]) {
+    const r = await fetch("/api/keyword-research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fichas: nuevas }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "No se pudo guardar la ficha");
+    setFichas(d.fichas);
+  }
+  const guardarFicha = (f: Ficha) => guardarFichas([f, ...fichas.filter((x) => !(x.keyword === f.keyword && x.pais === f.pais))]);
 
   async function guardarLista(nueva: EnLista[]) {
     const antes = lista;
@@ -550,7 +741,7 @@ export default function KeywordResearchPage() {
       </Link>
       <header>
         <h1>Keyword research</h1>
-        <p className="subtitle">Busca una palabra y DinoRANK te da cuánta gente la busca, lo difícil que es posicionarla y las palabras parecidas. Guarda las buenas en Mi lista.</p>
+        <p className="subtitle">Busca una palabra y DinoRANK te da cuánta gente la busca, lo difícil que es posicionarla, las palabras parecidas y las semánticas. Sale la ficha con las columnas de tu hoja, lista para copiar a Google Sheets.</p>
       </header>
 
       {inicio && !inicio.configurado && (
@@ -681,6 +872,13 @@ export default function KeywordResearchPage() {
                   ))}
                 </div>
               )}
+              <PanelFicha
+                key={`${r.pais}:${r.palabra}:${abierta?.n ?? 0}`}
+                r={r}
+                posiciones={busqueda!.posiciones}
+                guardada={abierta?.ficha.keyword === r.palabra && abierta.ficha.pais === r.pais ? abierta.ficha : fichas.find((f) => f.keyword === r.palabra && f.pais === r.pais)}
+                onGuardar={guardarFicha}
+              />
               {s!.tendencia && (
                 <div className="gg-panel">
                   <h2>Búsquedas por mes</h2>
@@ -722,7 +920,7 @@ export default function KeywordResearchPage() {
                   </div>
                 </div>
               )}
-              <PanelTfidf palabra={r.palabra} pais={r.pais} />
+
               <details style={{ margin: "-4px 0 16px" }}>
                 <summary className="gg-gris" style={{ fontSize: 12, cursor: "pointer" }}>
                   Ver respuesta de DinoRANK
@@ -734,6 +932,11 @@ export default function KeywordResearchPage() {
         </div>
       )}
 
+      <FichasGuardadas
+        fichas={fichas}
+        onAbrir={(f) => buscar(f.keyword, f.pais, false, f)}
+        onBorrar={(f) => guardarFichas(fichas.filter((x) => x !== f)).catch((e) => setErrorLista(e.message))}
+      />
       <MiLista lista={lista} onCambiar={guardarLista} />
     </div>
   );
