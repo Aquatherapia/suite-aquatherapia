@@ -203,16 +203,17 @@ export function leerTracking(dominio: string, json: unknown, fin: string, finAnt
   return { dominio, fecha, fechaAnterior, palabras };
 }
 
-export async function trackingDinorank(dominio: string, fin: string, finAnterior: string): Promise<DatosDino> {
+/** Llama a un apartado de la API de DinoRANK (POST con JSON) y devuelve la respuesta ya leída. */
+export async function llamarDinorank(ruta: string, cuerpo: Record<string, unknown>, espera = 20_000): Promise<unknown> {
   // Sin espacios, saltos de línea ni comillas que se cuelen al pegarla en Vercel
   const clave = process.env.DINORANK_API_KEY?.trim().replace(/^["']|["']$/g, "");
   if (!clave) throw new Error("Falta la clave de DinoRANK: añade DINORANK_API_KEY en Vercel (DinoRANK › Perfil › API).");
-  const res = await fetch(`${BASE}/tracking`, {
+  const res = await fetch(`${BASE}/${ruta}`, {
     method: "POST",
     headers: { "X-API-Key": clave, "Content-Type": "application/json" },
-    body: JSON.stringify({ domain: dominio, country: "es", language: "es" }),
+    body: JSON.stringify(cuerpo),
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(espera),
   });
   const texto = await res.text();
   let json: unknown = null;
@@ -223,12 +224,17 @@ export async function trackingDinorank(dominio: string, fin: string, finAnterior
   }
   if (!res.ok || (esObj(json) && json.ok === false)) {
     const err = esObj(json) && esObj(json.error) ? (json.error as Obj) : {};
+    const msg = err.message ?? (esObj(json) && typeof json.error === "string" ? json.error : undefined) ?? (esObj(json) ? json.message : undefined);
     if (res.status === 401)
-      throw new Error(
-        `DinoRANK no acepta la clave (DINORANK_API_KEY)${err.message ? `: «${String(err.message)}»` : ""}. Revísala en DinoRANK › Perfil › API.`
-      );
-    throw new Error(`DinoRANK: ${String(err.message ?? `error ${res.status}`)}`);
+      throw new Error(`DinoRANK no acepta la clave (DINORANK_API_KEY)${msg ? `: «${String(msg)}»` : ""}. Revísala en DinoRANK › Perfil › API.`);
+    if (res.status === 429) throw new Error(`DinoRANK dice que se ha llegado al límite de consultas${msg ? `: «${String(msg)}»` : ""}.`);
+    throw new Error(`DinoRANK: ${String(msg ?? `error ${res.status}`)}`);
   }
+  return json;
+}
+
+export async function trackingDinorank(dominio: string, fin: string, finAnterior: string): Promise<DatosDino> {
+  const json = await llamarDinorank("tracking", { domain: dominio, country: "es", language: "es" });
   const datos = leerTracking(dominio, json, fin, finAnterior);
   if (datos.palabras.length) await conCopiaSemanal(datos, finAnterior);
   return datos;

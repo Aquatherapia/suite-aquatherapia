@@ -1,0 +1,186 @@
+// Keyword research solo con DinoRANK: métricas e ideas de una palabra (/keyword-research), términos para el texto
+// (/tfidf) y si ya posicionamos por cada idea (/tracking de nuestros dominios). Cada búsqueda gasta consultas de
+// DinoRANK, así que se guarda 30 días en KV y repetirla sale de la copia (salvo que se pida «Actualizar»).
+import { NextRequest } from "next/server";
+import { dinorankConfigurado, leerTracking, llamarDinorank } from "../../_google/dinorank";
+import { leerKeywordResearch, leerTfidf, normalizar, type ResultadoKR, type ResultadoTfidf } from "../../_google/keyword-research";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const DIAS_COPIA = 30;
+const K_BUSQUEDA = (pais: string, p: string) => `kr:busqueda:${pais}:${normalizar(p)}`;
+const K_TFIDF = (pais: string, p: string) => `kr:tfidf:${pais}:${normalizar(p)}`;
+const K_HISTORIAL = "kr:historial";
+const K_LISTA = "kr:lista";
+const K_POSICIONES = "kr:posiciones";
+
+// Nuestros proyectos en DinoRANK
+const DOMINIOS: { dominio: string; negocio: "tienda" | "aquatherapia" }[] = [
+  { dominio: "latiendadecosmeticos.com", negocio: "tienda" },
+  { dominio: "spasalamanca.com", negocio: "aquatherapia" },
+  { dominio: "blog.spasalamanca.com", negocio: "aquatherapia" },
+];
+
+const PAISES = ["es", "mx", "pt", "fr", "it", "de", "gb", "us"];
+
+type Copia<T> = { fecha: string; datos: T };
+export type EnHistorial = { palabra: string; pais: string; fecha: string; volumen?: number; ideas: number };
+export type EnLista = {
+  palabra: string;
+  volumen?: number;
+  dificultad?: number;
+  cpc?: number;
+  negocio?: "tienda" | "aquatherapia" | "";
+  nota?: string;
+  desde?: string; // búsqueda de la que salió
+  fecha: string;
+};
+export type Posicion = { pos: number | null; dominio: string; negocio: string; url?: string };
+
+async function kv() {
+  try {
+    const { kv } = await import("@vercel/kv");
+    return kv;
+  } catch {
+    return null;
+  }
+}
+
+async function leer<T>(clave: string): Promise<T | null> {
+  try {
+    return ((await (await kv())?.get<T>(clave)) ?? null) as T | null;
+  } catch {
+    return null; // en local sin KV
+  }
+}
+async function guardar(clave: string, valor: unknown, dias?: number) {
+  try {
+    await (await kv())?.set(clave, valor, dias ? { ex: dias * 86400 } : undefined);
+  } catch {
+    /* en local sin KV */
+  }
+}
+
+const limpiar = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+const paisDe = (v: unknown) => (PAISES.includes(String(v)) ? String(v) : "es");
+const error = (mensaje: string, status = 400) => Response.json({ error: mensaje }, { status });
+
+/** Posición de cada palabra que seguimos en DinoRANK, en nuestros dominios (copia de 12 horas). */
+async function posiciones(): Promise<Record<string, Posicion[]>> {
+  const copia = await leer<Copia<Record<string, Posicion[]>>>(K_POSICIONES);
+  if (copia) return copia.datos;
+  const hoy = new Date().toISOString().slice(0, 10);
+  const mes = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const mapa: Record<string, Posicion[]> = {};
+  const resultados = await Promise.allSettled(
+    DOMINIOS.map(async (d) => ({ d, datos: leerTracking(d.dominio, await llamarDinorank("tracking", { domain: d.dominio, country: "es", language: "es" }), hoy, mes) }))
+  );
+  for (const r of resultados) {
+    if (r.status !== "fulfilled") continue;
+    for (const p of r.value.datos.palabras) {
+      const k = normalizar(p.palabra);
+      (mapa[k] ??= []).push({ pos: p.actual, dominio: r.value.d.dominio, negocio: r.value.d.negocio, url: p.url });
+    }
+  }
+  if (resultados.some((r) => r.status === "fulfilled")) await guardar(K_POSICIONES, { fecha: new Date().toISOString(), datos: mapa }, 0.5);
+  return mapa;
+}
+
+export async function GET() {
+  const [historial, lista] = await Promise.all([leer<EnHistorial[]>(K_HISTORIAL), leer<EnLista[]>(K_LISTA)]);
+  return Response.json({ configurado: dinorankConfigurado(), paises: PAISES, historial: historial ?? [], lista: lista ?? [], diasCopia: DIAS_COPIA });
+}
+
+export async function POST(req: NextRequest) {
+  let cuerpo: { accion?: string; palabra?: unknown; pais?: unknown; forzar?: boolean };
+  try {
+    cuerpo = await req.json();
+  } catch {
+    return error("Petición sin datos");
+  }
+  const palabra = limpiar(cuerpo.palabra).toLowerCase();
+  const pais = paisDe(cuerpo.pais);
+  if (!palabra) return error("Escribe una palabra clave");
+  if (!dinorankConfigurado()) return error("Falta la clave de DinoRANK: añade DINORANK_API_KEY en Vercel (DinoRANK › Perfil › API).");
+
+  try {
+    if (cuerpo.accion === "tfidf") {
+      const clave = K_TFIDF(pais, palabra);
+      const copia = !cuerpo.forzar ? await leer<Copia<ResultadoTfidf>>(clave) : null;
+      if (copia) return Response.json({ tfidf: copia.datos, fecha: copia.fecha, desdeCopia: true });
+      const json = await llamarDinorank("tfidf", { keyword: palabra, country: pais, language: "es" }, 55_000);
+      const tfidf = leerTfidf(palabra, json);
+      const fecha = new Date().toISOString();
+      if (!tfidf.sinReconocer) await guardar(clave, { fecha, datos: tfidf }, DIAS_COPIA);
+      return Response.json({ tfidf, fecha, desdeCopia: false });
+    }
+
+    // Búsqueda de una palabra
+    const clave = K_BUSQUEDA(pais, palabra);
+    const copia = !cuerpo.forzar ? await leer<Copia<ResultadoKR>>(clave) : null;
+    let resultado: ResultadoKR;
+    let fecha: string;
+    if (copia) {
+      resultado = copia.datos;
+      fecha = copia.fecha;
+    } else {
+      const json = await llamarDinorank("keyword-research", { keyword: palabra, country: pais, language: "es" }, 55_000);
+      resultado = leerKeywordResearch(palabra, pais, json);
+      fecha = new Date().toISOString();
+      if (!resultado.sinReconocer) await guardar(clave, { fecha, datos: resultado }, DIAS_COPIA);
+    }
+    // Historial: lo último arriba, sin repetir, 40 como mucho
+    if (!resultado.sinReconocer) {
+      const h = (await leer<EnHistorial[]>(K_HISTORIAL)) ?? [];
+      const nuevo: EnHistorial = { palabra, pais, fecha, volumen: resultado.semilla.volumen, ideas: resultado.listas.reduce((s, l) => s + l.ideas.length, 0) };
+      await guardar(K_HISTORIAL, [nuevo, ...h.filter((x) => !(x.palabra === palabra && x.pais === pais))].slice(0, 40));
+    }
+    // Si ya posicionamos por la palabra o sus ideas (solo España, que es donde seguimos las posiciones)
+    let pos: Record<string, Posicion[]> = {};
+    if (pais === "es") {
+      try {
+        const todas = await posiciones();
+        const buscadas = new Set([palabra, ...resultado.listas.flatMap((l) => l.ideas.map((i) => i.palabra))].map(normalizar));
+        pos = Object.fromEntries(Object.entries(todas).filter(([k]) => buscadas.has(k)));
+      } catch {
+        /* sin posiciones: el panel sale igual */
+      }
+    }
+    return Response.json({ resultado, fecha, desdeCopia: !!copia, posiciones: pos });
+  } catch (e) {
+    return error(e instanceof Error ? e.message : "Error con DinoRANK", 502);
+  }
+}
+
+/** Guarda «Mi lista» de palabras elegidas. */
+export async function PUT(req: NextRequest) {
+  try {
+    const { lista } = (await req.json()) as { lista?: unknown };
+    if (!Array.isArray(lista)) return error("Falta la lista");
+    const n = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : undefined);
+    const vistas = new Set<string>();
+    const limpia: EnLista[] = [];
+    for (const x of lista.slice(0, 500)) {
+      if (typeof x !== "object" || !x) continue;
+      const o = x as Record<string, unknown>;
+      const palabra = limpiar(o.palabra).toLowerCase();
+      if (!palabra || vistas.has(normalizar(palabra))) continue;
+      vistas.add(normalizar(palabra));
+      limpia.push({
+        palabra,
+        volumen: n(o.volumen),
+        dificultad: n(o.dificultad),
+        cpc: n(o.cpc),
+        negocio: o.negocio === "tienda" || o.negocio === "aquatherapia" ? o.negocio : "",
+        nota: limpiar(o.nota).slice(0, 200) || undefined,
+        desde: limpiar(o.desde) || undefined,
+        fecha: typeof o.fecha === "string" ? o.fecha.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      });
+    }
+    await guardar(K_LISTA, limpia);
+    return Response.json({ ok: true, lista: limpia });
+  } catch (e) {
+    return error(e instanceof Error ? e.message : "No se pudo guardar", 500);
+  }
+}
