@@ -373,17 +373,17 @@ function avisosDe(
     if (c <= -CAIDA) avisos.push({ tipo: "caida", texto: `${nombre}: ${num(par.anterior, eur)} → ${num(par.actual, eur)} (${pct(c)})` });
   };
   if (ficha.ok) {
-    caida("Llamadas desde la ficha", ficha.datos.llamadas);
-    caida("WhatsApp desde la ficha", ficha.datos.whatsapp);
+    caida("Clics en «Llamar» de la ficha de Google", ficha.datos.llamadas);
+    caida("Clics en WhatsApp de la ficha de Google", ficha.datos.whatsapp);
   }
   if (web.ok) {
-    caida("Llamadas desde la web", web.datos.llamadasWeb);
-    caida("WhatsApp desde la web", web.datos.whatsappWeb);
-    caida("Sesiones desde Google", web.datos.sesiones);
-    caida("Ingresos orgánicos", web.datos.ingresos, true);
+    caida("Clics en el teléfono de la web", web.datos.llamadasWeb);
+    caida("Clics en WhatsApp de la web", web.datos.whatsappWeb);
+    caida("Visitas a la web desde Google (sesiones)", web.datos.sesiones);
+    caida("Ventas de visitas desde Google (ingresos orgánicos)", web.datos.ingresos, true);
   }
   if (posiciones.ok) {
-    caida("Clics en Google", posiciones.datos.clics);
+    caida("Clics en los resultados de Google", posiciones.datos.clics);
     const fuera = posiciones.datos.seguidas.filter(
       (f) => f.posicion.anterior !== null && f.posicion.anterior <= 10 && f.posicion.actual !== null && f.posicion.actual > 10
     );

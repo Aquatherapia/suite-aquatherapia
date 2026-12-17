@@ -471,20 +471,20 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
       {d.avisos && <Avisos avisos={d.avisos} />}
 
       {/* Contactos: lo que más importa */}
-      <h3 className="gg-sub">Llamadas y WhatsApp</h3>
+      <h3 className="gg-sub">Clics en llamar y en WhatsApp</h3>
       {!ficha.ok && <AvisoError b={ficha} />}
       {!web.ok && !(!ficha.ok && ficha.error === web.error) && <AvisoError b={web} />}
       <div className="gg-kpis">
         {ficha.ok && (
           <>
-            <Kpi nombre="Llamadas desde la ficha" par={ficha.datos.llamadas} nota="Clics en «Llamar» de la ficha de Google (Búsqueda y Maps)" />
-            <Kpi nombre="WhatsApp desde la ficha" par={ficha.datos.whatsapp} nota="Clics en el botón de mensajes de la ficha (WhatsApp, si está puesto)" />
+            <Kpi nombre="Clics en «Llamar» de la ficha de Google" par={ficha.datos.llamadas} nota="Clics en «Llamar» de la ficha de Google (Búsqueda y Maps)" />
+            <Kpi nombre="Clics en WhatsApp de la ficha de Google" par={ficha.datos.whatsapp} nota="Clics en el botón de mensajes de la ficha (WhatsApp, si está puesto)" />
           </>
         )}
         {web.ok && (
           <>
-            <Kpi nombre="Llamadas desde la web" par={web.datos.llamadasWeb} nota="Eventos de GA4 de clic en el teléfono (ver la lista abajo)" />
-            <Kpi nombre="WhatsApp desde la web" par={web.datos.whatsappWeb} nota="Eventos de GA4 de clic en WhatsApp (ver la lista abajo)" />
+            <Kpi nombre="Clics en el teléfono de la web" par={web.datos.llamadasWeb} nota="Eventos de GA4 de clic en el teléfono (ver la lista abajo)" />
+            <Kpi nombre="Clics en WhatsApp de la web" par={web.datos.whatsappWeb} nota="Eventos de GA4 de clic en WhatsApp (ver la lista abajo)" />
           </>
         )}
         {ficha.ok && (
@@ -520,7 +520,7 @@ function SeccionNegocio({ d, min, onGuardado }: { d: DatosNegocio; min: number; 
           <>
             <Kpi nombre="Sesiones orgánicas" par={web.datos.sesiones} nota="Analytics: sesiones del canal «Organic Search»" />
             <Kpi nombre="Eventos clave orgánicos" par={web.datos.eventosClave} nota="Lo que esté marcado como evento clave en GA4, solo del tráfico orgánico" />
-            {web.datos.ingresos && <Kpi nombre="Ingresos orgánicos" par={web.datos.ingresos} formato="eur" />}
+            {web.datos.ingresos && <Kpi nombre="Ventas de visitas desde Google (ingresos orgánicos)" par={web.datos.ingresos} formato="eur" />}
           </>
         )}
       </div>
