@@ -343,9 +343,11 @@ export function leerKeywordResearch(palabra: string, pais: string, json: unknown
 
 // Palabras vacías que no sirven solas como término semántico
 const VACIAS = new Set(
-  "a al algo ante como con contra cual de del desde donde el ella en entre era es esa ese eso esta este esto ha hay la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus te tu tus un una uno unos y ya yo the and of to in for on with you your is are by at from or it this that more all our we be as an www com es html http https " +
+  (
+    "a al algo ante como con contra cual de del desde donde el ella en entre era es esa ese eso esta este esto ha hay la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus te tu tus un una uno unos y ya yo the and of to in for on with you your is are by at from or it this that more all our we be as an www com es html http https " +
     // Textos de tienda online que no dicen nada del tema
-    "ademas aqui ahora cada compra comprar condiciones contacto cookies cuenta devoluciones envio envios cambios encontrar especial estilo fino gratis inicio mejores mas nuestra nuestras nuestros nuevo nuevos ofrece online pedido pedidos politica precio precios privacidad productos resultados sesion tienda tipos todo todos ver vida web".split(" ")
+    "ademas aqui ahora cada compra comprar condiciones contacto cookies cuenta devoluciones envio envios cambios encontrar especial estilo fino gratis inicio mejores mas nuestra nuestras nuestros nuevo nuevos ofrece online pedido pedidos politica precio precios privacidad productos resultados sesion tienda tipos todo todos ver vida web"
+  ).split(" ")
 );
 
 /**
@@ -362,7 +364,10 @@ function tfidfDinorank(palabra: string, json: unknown): Termino[] | null {
   };
   buscar(json, 0);
   if (!absolutos) return null;
-  const paginas = Object.values(absolutos as Obj).filter(esObj);
+  // «urlCompara» es nuestra página (la URL que se manda), no una de la competencia
+  const paginas = Object.entries(absolutos as Obj)
+    .filter(([k, v]) => k !== "urlCompara" && esObj(v))
+    .map(([, v]) => v as Obj);
   if (!paginas.length) return null;
   const cuenta = new Map<string, { paginas: number; veces: number }>();
   const semilla = new Set(normalizar(palabra).split(" "));
@@ -386,26 +391,46 @@ function tfidfDinorank(palabra: string, json: unknown): Termino[] | null {
       }
     }
   }
+  // Peso medio WDF*IDF de DinoRANK (analysis.wdfdf.media.{palabras,palabras2,palabras3}), si viene
+  const pesos = new Map<string, number>();
+  let analisis: Obj | null = null;
+  const buscarAnalisis = (v: unknown, prof: number) => {
+    if (analisis || prof > 5 || !esObj(v)) return;
+    if (esObj(v.wdfdf)) analisis = v;
+    else Object.values(v).forEach((x) => buscarAnalisis(x, prof + 1));
+  };
+  buscarAnalisis(json, 0);
+  const media = analisis && esObj((analisis as Obj).wdfdf) ? ((analisis as Obj).wdfdf as Obj).media : null;
+  if (esObj(media))
+    for (const bloque of Object.values(media))
+      if (esObj(bloque))
+        for (const [t, n] of Object.entries(bloque)) {
+          const v = aNumero(n);
+          if (v !== null) pesos.set(t.trim().toLowerCase(), v);
+        }
   const minimo = paginas.length >= 3 ? 2 : 1;
   let terminos = [...cuenta.entries()]
     .filter(([, c]) => c.paginas >= minimo)
-    .sort((a, b) => b[1].paginas - a[1].paginas || b[1].veces - a[1].veces);
+    .sort((a, b) => b[1].paginas - a[1].paginas || (pesos.get(b[0]) ?? 0) - (pesos.get(a[0]) ?? 0) || b[1].veces - a[1].veces);
   // Si una frase larga ya incluye otra igual de frecuente, sobra la corta (p. ej. «barras» dentro de «barras y brillos»)
   terminos = terminos.filter(
     ([t, c]) => !terminos.some(([o, oc]) => o !== t && o.includes(t) && oc.paginas >= c.paginas && oc.veces >= c.veces * 0.8)
   );
-  return terminos.slice(0, 150).map(([termino, c]) => ({ termino, valores: { páginas: c.paginas, veces: c.veces } }));
+  return terminos.slice(0, 150).map(([termino, c]): Termino => ({
+    termino,
+    valores: pesos.size ? { páginas: c.paginas, peso: Math.round((pesos.get(termino) ?? 0) * 1000) / 1000, veces: c.veces } : { páginas: c.paginas, veces: c.veces },
+  }));
 }
 
 /** Resumen de la estructura de la respuesta (claves y tamaños), para ajustar la lectura sin la respuesta entera. */
-function estructura(v: unknown, prof = 0, max = 4): string {
+function estructura(v: unknown, prof = 0, max = 6): string {
   const sangria = "  ".repeat(prof);
   if (Array.isArray(v)) return `[${v.length}]` + (v.length && prof < max ? "\n" + sangria + "  0: " + estructura(v[0], prof + 1, max) : "");
   if (!esObj(v)) return typeof v === "string" ? `"${v.slice(0, 40)}"` : String(v);
   const ents = Object.entries(v);
   if (prof >= max) return `{${ents.length} claves}`;
   // Diccionarios largos (URLs, términos): solo la primera
-  const muestra = ents.length > 8 ? ents.slice(0, 1) : ents;
+  const muestra = ents.length > 8 ? ents.slice(0, 3) : ents;
   return (
     `{${ents.length}}` +
     muestra.map(([k, x]) => `\n${sangria}  ${k.slice(0, 60)}: ${estructura(x, prof + 1, max)}`).join("") +
@@ -414,9 +439,9 @@ function estructura(v: unknown, prof = 0, max = 4): string {
 }
 
 export function leerTfidf(palabra: string, json: unknown): ResultadoTfidf {
-  const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 12_000);
+  const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 20_000);
   const propios = tfidfDinorank(palabra, json);
-  if (propios) return { palabra, columnas: ["páginas", "veces"], terminos: propios, crudo };
+  if (propios) return { palabra, columnas: Object.keys(propios[0]?.valores ?? { páginas: 0, veces: 0 }), terminos: propios, crudo };
   // La lista más larga de objetos con un término y algún número
   let mejor: Obj[] = [];
   let sueltos: string[] = [];
