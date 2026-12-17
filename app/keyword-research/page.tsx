@@ -52,6 +52,9 @@ function Dificultad({ v }: { v?: number }) {
   );
 }
 
+/** Lo difícil que es: la dificultad si DinoRANK la da y, si no, su competencia (0-100). */
+const dureza = (i: Idea) => i.dificultad ?? (typeof i.competencia === "number" ? i.competencia : undefined);
+
 const eur = (v?: number) => (v === undefined ? "—" : v.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2 }));
 /** Números con dos decimales si son pequeños (0,38) y sin decimales si son grandes. */
 const dec = (v: number) => v.toLocaleString("es-ES", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 });
@@ -154,7 +157,7 @@ function TablaIdeas({
       (i) =>
         (!f || f.split(" ").every((t) => normalizar(i.palabra).includes(t))) &&
         (i.volumen ?? 0) >= vmin &&
-        (dmax === Infinity || (i.dificultad !== undefined && i.dificultad <= dmax)) &&
+        (dmax === Infinity || (dureza(i) !== undefined && dureza(i)! <= dmax)) &&
         (!sinNosotros || !(posiciones[normalizar(i.palabra)] ?? []).some((p) => p.pos !== null && p.pos <= 10))
     );
     const val = (i: Idea) => (orden.campo === "palabra" ? i.palabra : i[orden.campo]);
@@ -208,7 +211,9 @@ function TablaIdeas({
       <div className="kr-filtros">
         <input type="text" placeholder="Que contenga… (p. ej. precio, online, salamanca)" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
         {col.volumen && <input type="number" min={0} placeholder="Búsq. mín." value={volMin} onChange={(e) => setVolMin(e.target.value)} />}
-        {col.dificultad && <input type="number" min={0} max={100} placeholder="Dific. máx." value={difMax} onChange={(e) => setDifMax(e.target.value)} />}
+        {(col.dificultad || col.competencia) && (
+          <input type="number" min={0} max={100} placeholder={col.dificultad ? "Dific. máx." : "Compet. máx."} value={difMax} onChange={(e) => setDifMax(e.target.value)} />
+        )}
         {conNosotros && (
           <label>
             <input type="checkbox" checked={sinNosotros} onChange={(e) => setSinNosotros(e.target.checked)} /> Solo donde no estamos en el top 10
@@ -227,7 +232,7 @@ function TablaIdeas({
               {col.volumen && cab("volumen", "Búsq./mes")}
               {col.dificultad && cab("dificultad", "Dificultad")}
               {col.cpc && <th className="kr-orden n kr-sec" onClick={() => setOrden((o) => ({ campo: "cpc", desc: o.campo === "cpc" ? !o.desc : true }))}>CPC {orden.campo === "cpc" ? (orden.desc ? "↓" : "↑") : ""}</th>}
-              {col.competencia && <th className="n kr-sec">Competencia</th>}
+              {col.competencia && <th className={`n${col.dificultad ? " kr-sec" : ""}`} title="Competencia de 0 a 100 (la de Google Ads, según DinoRANK)">Competencia</th>}
               {col.intencion && <th className="kr-sec">Intención</th>}
               {conNosotros && <th className="n">Nosotros</th>}
             </tr>
@@ -255,8 +260,8 @@ function TablaIdeas({
                     </td>
                   )}
                   {col.cpc && <td className="n kr-sec">{eur(i.cpc)}</td>}
-                  {col.competencia && <td className="n kr-sec">{comp(i.competencia)}</td>}
-                  {col.intencion && <td className="kr-sec">{i.intencion ?? "—"}</td>}
+                  {col.competencia && <td className={`n${col.dificultad ? " kr-sec" : ""}`}>{typeof i.competencia === "number" ? <Dificultad v={i.competencia} /> : comp(i.competencia)}</td>}
+                  {col.intencion && <td className="kr-sec" title={i.intencion}>{i.intencion?.split(" (")[0] ?? "—"}</td>}
                   {conNosotros && (
                     <td className="n">
                       <Nosotros p={posiciones[k]} />
@@ -285,6 +290,14 @@ function TablaIdeas({
 
 type Relacionada = { palabra: string; volumen?: number; dificultad?: number; competencia?: number | string; cpc?: number };
 type Ficha = { keyword: string; url?: string; pais: string; semanticas: string[]; relacionadas: Relacionada[]; fecha: string };
+
+/** Marcada de entrada en la ficha si comparte con la palabra buscada todas sus palabras menos una como mucho. */
+function pareceDeLaPalabra(idea: string, palabra: string) {
+  const suyas = new Set(normalizar(idea).split(" "));
+  const buscadas = normalizar(palabra).split(" ").filter((x) => x.length > 2);
+  const comunes = buscadas.filter((x) => suyas.has(x)).length;
+  return buscadas.length <= 1 ? comunes === buscadas.length : comunes >= buscadas.length - 1;
+}
 
 /** Ideas de todas las listas, sin repetir (la que trae más datos gana), por búsquedas de mayor a menor. */
 function ideasUnicas(r: ResultadoKR): Idea[] {
@@ -329,7 +342,9 @@ function PanelFicha({
   const [semanticas, setSemanticas] = useState<Termino[] | null>(guardada ? guardada.semanticas.map((t) => ({ termino: t, valores: {} })) : null);
   const [tfidf, setTfidf] = useState<{ tfidf: ResultadoTfidf; fecha: string; desdeCopia: boolean } | null>(null);
   const [selSem, setSelSem] = useState<Set<string>>(new Set(guardada?.semanticas ?? []));
-  const [selRel, setSelRel] = useState<Set<string>>(new Set(guardada ? guardada.relacionadas.map((x) => normalizar(x.palabra)) : ideas.map((i) => normalizar(i.palabra))));
+  const [selRel, setSelRel] = useState<Set<string>>(
+    new Set(guardada ? guardada.relacionadas.map((x) => normalizar(x.palabra)) : ideas.filter((i) => pareceDeLaPalabra(i.palabra, r.palabra)).map((i) => normalizar(i.palabra)))
+  );
   const [ordenSem, setOrdenSem] = useState<"az" | "peso">("az");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -483,6 +498,7 @@ function PanelFicha({
               <div className="kr-ficha-acc">
                 <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.map((i) => normalizar(i.palabra))))}>Todas</button>
                 <button className="kr-enlace" onClick={() => setSelRel(new Set())}>Ninguna</button>
+                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => pareceDeLaPalabra(i.palabra, r.palabra)).map((i) => normalizar(i.palabra))))}>Las que se parecen</button>
                 <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => (i.volumen ?? 0) > 0).map((i) => normalizar(i.palabra))))}>Solo con búsquedas</button>
               </div>
               <ul className="kr-ficha-lista">
@@ -494,7 +510,7 @@ function PanelFicha({
                         <input type="checkbox" checked={selRel.has(k)} onChange={() => alternar(selRel, k, setSelRel)} /> <span className="kr-ficha-pal">{i.palabra}</span>
                         <span className="kr-ficha-met">
                           {i.volumen !== undefined && <span className="gg-gris">{formatear(i.volumen, "num")}</span>}
-                          {i.dificultad !== undefined && <Dificultad v={i.dificultad} />}
+                          {dureza(i) !== undefined && <Dificultad v={dureza(i)} />}
                         </span>
                       </label>
                     </li>
@@ -825,25 +841,35 @@ export default function KeywordResearchPage() {
                   <div className="gg-kpi-nombre">Búsquedas al mes</div>
                   <div className="gg-kpi-valor">{formatear(s!.volumen ?? null, "num")}</div>
                 </div>
-                <div className="gg-kpi">
-                  <div className="gg-kpi-nombre">Dificultad</div>
-                  <div className="gg-kpi-valor">{s!.dificultad === undefined ? "—" : <Dificultad v={s!.dificultad} />}</div>
-                  {s!.dificultad !== undefined && <span className="gg-kpi-cambio">{s!.dificultad < 30 ? "fácil" : s!.dificultad < 60 ? "media" : "difícil"}</span>}
-                </div>
+                {s!.dificultad !== undefined && (
+                  <div className="gg-kpi">
+                    <div className="gg-kpi-nombre">Dificultad</div>
+                    <div className="gg-kpi-valor">
+                      <Dificultad v={s!.dificultad} />
+                    </div>
+                    <span className="gg-kpi-cambio">{s!.dificultad < 30 ? "fácil" : s!.dificultad < 60 ? "media" : "difícil"}</span>
+                  </div>
+                )}
                 <div className="gg-kpi">
                   <div className="gg-kpi-nombre">CPC</div>
                   <div className="gg-kpi-valor">{eur(s!.cpc)}</div>
                 </div>
                 {s!.competencia !== undefined && (
                   <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">Competencia</div>
-                    <div className="gg-kpi-valor">{comp(s!.competencia)}</div>
+                    <div className="gg-kpi-nombre">
+                      Competencia
+                      <span className="gg-info" title="De 0 a 100: cuántos anunciantes pujan por esta búsqueda en Google Ads, según DinoRANK. Cuanto más alta, más difícil.">
+                        ⓘ
+                      </span>
+                    </div>
+                    <div className="gg-kpi-valor">{typeof s!.competencia === "number" ? <Dificultad v={s!.competencia} /> : comp(s!.competencia)}</div>
+                    {typeof s!.competencia === "number" && <span className="gg-kpi-cambio">{s!.competencia < 30 ? "baja" : s!.competencia < 60 ? "media" : "alta"}</span>}
                   </div>
                 )}
                 {s!.intencion && (
                   <div className="gg-kpi">
                     <div className="gg-kpi-nombre">Intención</div>
-                    <div className="gg-kpi-valor" style={{ fontSize: 18 }}>
+                    <div className="gg-kpi-valor" style={{ fontSize: 15, lineHeight: 1.35 }}>
                       {s!.intencion}
                     </div>
                   </div>
