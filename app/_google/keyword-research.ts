@@ -343,7 +343,9 @@ export function leerKeywordResearch(palabra: string, pais: string, json: unknown
 
 // Palabras vacías que no sirven solas como término semántico
 const VACIAS = new Set(
-  "a al algo ante como con contra cual de del desde donde el ella en entre era es esa ese eso esta este esto ha hay la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus te tu tus un una uno unos y ya yo the and of to in for on with you your is are by at from or it this that more all our we be as an www com es html http https".split(" ")
+  "a al algo ante como con contra cual de del desde donde el ella en entre era es esa ese eso esta este esto ha hay la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus te tu tus un una uno unos y ya yo the and of to in for on with you your is are by at from or it this that more all our we be as an www com es html http https " +
+    // Textos de tienda online que no dicen nada del tema
+    "ademas aqui ahora cada compra comprar condiciones contacto cookies cuenta devoluciones envio envios cambios encontrar especial estilo fino gratis inicio mejores mas nuestra nuestras nuestros nuevo nuevos ofrece online pedido pedidos politica precio precios privacidad productos resultados sesion tienda tipos todo todos ver vida web".split(" ")
 );
 
 /**

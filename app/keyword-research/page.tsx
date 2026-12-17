@@ -7,7 +7,7 @@ import "./kr.css";
 
 // ── Tipos (los mismos que devuelve /api/keyword-research) ──
 type Mes = { mes: string; valor: number };
-type Idea = { palabra: string; volumen?: number; dificultad?: number; cpc?: number; competencia?: number | string; intencion?: string; tendencia?: Mes[] };
+type Idea = { palabra: string; volumen?: number; dificultad?: number; cpc?: number; competencia?: number | string; intencion?: string; tendencia?: Mes[]; relevancia?: number };
 type Lista = { clave: string; titulo: string; ideas: Idea[] };
 type Serp = { posicion?: number; url: string; titulo?: string; dominio: string };
 type ResultadoKR = {
@@ -108,7 +108,7 @@ function descargarCsv(nombre: string, filas: (string | number | undefined)[][]) 
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-type Orden = { campo: "palabra" | "volumen" | "dificultad" | "cpc"; desc: boolean };
+type Orden = { campo: "parecido" | "palabra" | "volumen" | "dificultad" | "cpc"; desc: boolean };
 
 function TablaIdeas({
   r,
@@ -128,7 +128,7 @@ function TablaIdeas({
   const [volMin, setVolMin] = useState("");
   const [difMax, setDifMax] = useState("");
   const [sinNosotros, setSinNosotros] = useState(false);
-  const [orden, setOrden] = useState<Orden>({ campo: "volumen", desc: true });
+  const [orden, setOrden] = useState<Orden>({ campo: "parecido", desc: true });
   const [cuantas, setCuantas] = useState(50);
 
   useEffect(() => {
@@ -160,7 +160,12 @@ function TablaIdeas({
         (dmax === Infinity || (dureza(i) !== undefined && dureza(i)! <= dmax)) &&
         (!sinNosotros || !(posiciones[normalizar(i.palabra)] ?? []).some((p) => p.pos !== null && p.pos <= 10))
     );
-    const val = (i: Idea) => (orden.campo === "palabra" ? i.palabra : i[orden.campo]);
+    if (orden.campo === "parecido") {
+      const p = (i: Idea) => Number(pareceDeLaPalabra(i.palabra, r.palabra));
+      return lista.sort((a, b) => p(b) - p(a) || (b.volumen ?? -1) - (a.volumen ?? -1));
+    }
+    const campo = orden.campo;
+    const val = (i: Idea) => (campo === "palabra" ? i.palabra : i[campo]);
     return lista.sort((a, b) => {
       const x = val(a);
       const y = val(b);
@@ -309,7 +314,11 @@ function ideasUnicas(r: ResultadoKR): Idea[] {
       const ya = vistas.get(k);
       if (!ya || datos(i) > datos(ya)) vistas.set(k, i);
     }
-  return [...vistas.values()].sort((a, b) => (b.volumen ?? -1) - (a.volumen ?? -1) || a.palabra.localeCompare(b.palabra));
+  // Primero las que se parecen a la palabra buscada; luego por parecido según DinoRANK y por búsquedas
+  const p = (i: Idea) => Number(pareceDeLaPalabra(i.palabra, r.palabra));
+  return [...vistas.values()].sort(
+    (a, b) => p(b) - p(a) || (b.volumen ?? -1) - (a.volumen ?? -1) || (b.relevancia ?? 0) - (a.relevancia ?? 0) || a.palabra.localeCompare(b.palabra)
+  );
 }
 
 const textoRelacionada = (i: Relacionada) => {
@@ -366,7 +375,8 @@ function PanelFicha({
       if (!d.tfidf.sinReconocer) {
         const lista: Termino[] = d.tfidf.terminos.filter((t: Termino) => normalizar(t.termino) !== normalizar(r.palabra));
         setSemanticas(lista);
-        setSelSem(new Set(lista.map((t) => t.termino)));
+        // De entrada, las 60 que salen en más páginas
+        setSelSem(new Set(lista.slice(0, 60).map((t) => t.termino)));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudieron sacar las palabras semánticas");
