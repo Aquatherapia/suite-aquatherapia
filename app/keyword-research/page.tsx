@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { formatear, Segmentos } from "../_google/ui";
 import "./kr.css";
@@ -67,6 +67,11 @@ function Dificultad({ v, aprox, detalle }: { v?: number; aprox?: boolean; detall
       {formatear(v, "dec")}
     </span>
   );
+}
+
+/** De dónde sale cada dato */
+function Fuente({ children }: { children: ReactNode }) {
+  return <div className="kr-fuente">Fuente: {children}</div>;
 }
 
 /** Dificultad de DinoRANK si la da y, si no, la estimada por la Suite según quién sale en el top 10. */
@@ -228,6 +233,7 @@ function TablaIdeas({
   return (
     <div className="gg-panel">
       <h2>Ideas de palabras clave</h2>
+      <Fuente>DinoRANK · Keyword research (búsquedas, CPC, competencia, intención); dificultad con ≈: cálculo de la Suite; «Nosotros»: DinoRANK · seguimiento de posiciones</Fuente>
       {r.listas.length > 1 && (
         <Segmentos
           opciones={[{ valor: "todas", nombre: `Todas (${new Set(r.listas.flatMap((l) => l.ideas.map((i) => normalizar(i.palabra)))).size})` }, ...r.listas.map((l) => ({ valor: l.clave, nombre: `${l.titulo} (${l.ideas.length})` }))]}
@@ -529,6 +535,7 @@ function PanelFicha({
         <div>
           <div className="kr-ficha-tit kr-naranja">Url</div>
           <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… (la página que va a posicionar esta palabra)" />
+          {urlNuestra && url === urlNuestra && <Fuente>DinoRANK · seguimiento de posiciones (la página que ya sale)</Fuente>}
           {urlNuestra && url !== urlNuestra && (
             <button className="kr-enlace" style={{ fontSize: 12, color: "var(--azul)", marginTop: 4 }} onClick={() => setUrl(urlNuestra)}>
               Usar la que sale en DinoRANK: {urlNuestra.replace(/^https?:\/\/(www\.)?/, "")}
@@ -541,6 +548,7 @@ function PanelFicha({
           <div className="kr-ficha-tit kr-verde">
             Palabras clave semánticas {semanticas && <small>({selSem.size} de {semanticas.length})</small>}
           </div>
+          <Fuente>DinoRANK · TF-IDF de las páginas del top 10{url.trim() ? " y de tu URL" : ""}</Fuente>
           {!semanticas && (
             <div className="kr-ficha-vacia">
               <p>
@@ -619,6 +627,11 @@ function PanelFicha({
             valor={verRel}
             onChange={setVerRel}
           />
+          <Fuente>
+            {verRel === "ideas"
+              ? "DinoRANK · Keyword research (búsquedas y competencia); dificultad con ≈: cálculo de la Suite"
+              : "Search Console de tu URL, a través de DinoRANK (últimos 28 días)"}
+          </Fuente>
           {verRel === "ideas" &&
             (ideas.length ? (
               <>
@@ -1029,6 +1042,7 @@ export default function KeywordResearchPage() {
                 <div className="gg-kpi">
                   <div className="gg-kpi-nombre">Búsquedas al mes</div>
                   <div className="gg-kpi-valor">{formatear(s!.volumen ?? null, "num")}</div>
+                  <Fuente>DinoRANK · Keyword research</Fuente>
                 </div>
                 {s!.dificultad !== undefined && (
                   <div className="gg-kpi">
@@ -1037,6 +1051,7 @@ export default function KeywordResearchPage() {
                       <Dificultad v={s!.dificultad} />
                     </div>
                     <span className="gg-kpi-cambio">{s!.dificultad < 30 ? "fácil" : s!.dificultad < 60 ? "media" : "difícil"}</span>
+                    <Fuente>DinoRANK · Keyword research</Fuente>
                   </div>
                 )}
                 {s!.dificultad === undefined && s!.dificultadEstimada !== undefined && (
@@ -1054,11 +1069,13 @@ export default function KeywordResearchPage() {
                       <Dificultad v={s!.dificultadEstimada} aprox detalle={s!.dificultadDetalle} />
                     </div>
                     <span className="gg-kpi-cambio">{s!.dificultadDetalle?.replace(/^Top 10 de Google: /, "") ?? ""}</span>
+                    <Fuente>cálculo de la Suite con el top 10 que da DinoRANK</Fuente>
                   </div>
                 )}
                 <div className="gg-kpi">
                   <div className="gg-kpi-nombre">CPC</div>
                   <div className="gg-kpi-valor">{eur(s!.cpc)}</div>
+                  <Fuente>DinoRANK (dato de Google Ads)</Fuente>
                 </div>
                 {s!.competencia !== undefined && (
                   <div className="gg-kpi">
@@ -1070,6 +1087,7 @@ export default function KeywordResearchPage() {
                     </div>
                     <div className="gg-kpi-valor">{typeof s!.competencia === "number" ? <Dificultad v={s!.competencia} /> : comp(s!.competencia)}</div>
                     {typeof s!.competencia === "number" && <span className="gg-kpi-cambio">{s!.competencia < 30 ? "baja" : s!.competencia < 60 ? "media" : "alta"}</span>}
+                    <Fuente>DinoRANK (dato de Google Ads)</Fuente>
                   </div>
                 )}
                 {s!.intencion && (
@@ -1078,6 +1096,7 @@ export default function KeywordResearchPage() {
                     <div className="gg-kpi-valor" style={{ fontSize: 15, lineHeight: 1.35 }}>
                       {s!.intencion}
                     </div>
+                    <Fuente>DinoRANK · resultados de Google</Fuente>
                   </div>
                 )}
                 {r.pais === "es" && (
@@ -1087,6 +1106,7 @@ export default function KeywordResearchPage() {
                       {nuestra?.length ? <Nosotros p={nuestra} /> : "—"}
                     </div>
                     {!nuestra?.length && <span className="gg-kpi-cambio">no la seguimos en DinoRANK</span>}
+                    <Fuente>DinoRANK · seguimiento de posiciones</Fuente>
                   </div>
                 )}
               </div>
@@ -1098,6 +1118,7 @@ export default function KeywordResearchPage() {
               {!!busqueda!.canibal?.length && (
                 <div className="gg-aviso gg-aviso-error kr-canibal">
                   <b>Ojo, canibalización:</b> Google enseña varias páginas nuestras para esta búsqueda y compiten entre ellas. Conviene elegir una y que las otras enlacen a ella.
+                  <Fuente>DinoRANK · Canibalizaciones (con datos de Search Console)</Fuente>
                   {busqueda!.canibal.map((g) => (
                     <div key={g.dominio + g.palabra} style={{ marginTop: 6 }}>
                       «{g.palabra}» en {g.dominio}:
@@ -1137,6 +1158,7 @@ export default function KeywordResearchPage() {
                 <div className="gg-panel">
                   <h2>Búsquedas por mes</h2>
                   <Tendencia meses={s!.tendencia} />
+                  <Fuente>DinoRANK · Keyword research (últimos 12 meses)</Fuente>
                 </div>
               )}
               <TablaIdeas r={r} posiciones={busqueda!.posiciones} enLista={enLista} onLista={alternarLista} onInvestigar={(p) => buscar(p, r.pais)} />
@@ -1146,6 +1168,7 @@ export default function KeywordResearchPage() {
               {!!r.serp.length && (
                 <div className="gg-panel">
                   <h2>Quién sale en Google</h2>
+                  <Fuente>DinoRANK · resultados de Google España de la búsqueda</Fuente>
                   <div className="gg-tabla-wrap">
                     <table className="gg-tabla">
                       <thead>

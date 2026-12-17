@@ -80,3 +80,7 @@
 .kr-canibal { margin-bottom: 14px; font-size: 13px; }
 .kr-canibal ul { margin: 4px 0 0 18px; padding: 0; }
 .kr-canibal a { color: inherit; word-break: break-all; }
+/* De dónde sale cada dato */
+.kr-fuente { font-size: 11px; color: var(--gris, #6b7280); margin: 4px 0 6px; line-height: 1.35; }
+.gg-kpi .kr-fuente { margin: 6px 0 0; }
+.kr-canibal .kr-fuente { margin-top: 4px; }
