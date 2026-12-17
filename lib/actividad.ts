@@ -45,6 +45,7 @@ const HERRAMIENTAS: [string, string][] = [
   ["/api/google/desconectar", "Google: desconectar"],
   ["/api/google/seo-semanal", "Panel SEO semanal"],
   ["/api/google", "Google"],
+  ["/api/keyword-research", "Keyword research"],
   ["/api/informes", "Informe mensual"],
   ["/api/margen-productos", "Margen de cada producto"],
   ["/api/pedidos-marcas", "Pedidos a las marcas"],
