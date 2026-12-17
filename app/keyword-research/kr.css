@@ -71,3 +71,18 @@
 @media (max-width: 640px) {
   .kr-ficha-cab, .kr-ficha-cols { grid-template-columns: 1fr; }
 }
+
+/* Semánticas: si nuestra página ya las usa */
+.kr-tiene, .kr-falta { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.kr-tiene { background: #e6f6ec; color: #1a7f4b; }
+.kr-falta { background: #fde8e3; color: #b42318; }
+/* Aviso de canibalización */
+.kr-canibal { margin-bottom: 14px; font-size: 13px; }
+.kr-canibal ul { margin: 4px 0 0 18px; padding: 0; }
+.kr-canibal a { color: inherit; word-break: break-all; }
+/* De dónde sale cada dato */
+.kr-fuente { font-size: 11px; color: var(--gris, #6b7280); margin: 4px 0 6px; line-height: 1.35; }
+.gg-kpi .kr-fuente { margin: 6px 0 0; }
+.kr-canibal .kr-fuente { margin-top: 4px; }
+.kr-pocas { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; background: #fff4e0; color: #9a5b00; }
+@media (max-width: 600px) { .kr-tiene, .kr-falta, .kr-pocas { white-space: normal; display: inline-block; margin-top: 2px; } }

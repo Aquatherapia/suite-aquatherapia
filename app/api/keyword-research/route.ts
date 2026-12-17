@@ -3,20 +3,32 @@
 // DinoRANK, así que se guarda 30 días en KV y repetirla sale de la copia (salvo que se pida «Actualizar»).
 import { NextRequest } from "next/server";
 import { dinorankConfigurado, leerTracking, llamarDinorank } from "../../_google/dinorank";
-import { leerKeywordResearch, leerTfidf, normalizar, type ResultadoKR, type ResultadoTfidf } from "../../_google/keyword-research";
+import {
+  leerCanibalizaciones,
+  leerKeywordResearch,
+  leerSearchConsole,
+  leerTfidf,
+  normalizar,
+  type Canibalizacion,
+  type ResultadoKR,
+  type ResultadoSC,
+  type ResultadoTfidf,
+} from "../../_google/keyword-research";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const DIAS_COPIA = 30;
 // La versión cambia cuando cambia la lectura de las respuestas, para no usar copias leídas a la antigua
-const VERSION = 4;
+const VERSION = 5;
 const K_BUSQUEDA = (pais: string, p: string) => `kr:v${VERSION}:busqueda:${pais}:${normalizar(p)}`;
 const K_TFIDF = (pais: string, p: string, url: string) => `kr:v${VERSION}:tfidf:${pais}:${normalizar(p)}${url ? `:${url}` : ""}`;
 const K_HISTORIAL = "kr:historial";
 const K_LISTA = "kr:lista";
 const K_FICHAS = "kr:fichas";
 const K_POSICIONES = "kr:posiciones";
+const K_SC = (url: string) => `kr:v${VERSION}:sc:${url}`;
+const K_CANIBAL = (dominio: string) => `kr:v${VERSION}:canibal:${dominio}`;
 
 // Nuestros proyectos en DinoRANK
 const DOMINIOS: { dominio: string; negocio: "tienda" | "aquatherapia" }[] = [
@@ -39,7 +51,18 @@ export type EnLista = {
   desde?: string; // búsqueda de la que salió
   fecha: string;
 };
-export type Relacionada = { palabra: string; volumen?: number; dificultad?: number; competencia?: number | string; cpc?: number };
+export type Relacionada = {
+  palabra: string;
+  volumen?: number;
+  dificultad?: number;
+  competencia?: number | string;
+  cpc?: number;
+  estimada?: boolean;
+  /** Si sale de las búsquedas reales de la URL (Search Console vía DinoRANK) */
+  impresiones?: number;
+  clics?: number;
+  posicion?: number;
+};
 /** Ficha de keyword research, como la hoja de José Carlos: keyword principal, URL, semánticas y relacionadas con competencia. */
 export type Ficha = { keyword: string; url?: string; pais: string; semanticas: string[]; relacionadas: Relacionada[]; fecha: string };
 export type Posicion = { pos: number | null; dominio: string; negocio: string; url?: string };
@@ -93,6 +116,22 @@ async function posiciones(): Promise<Record<string, Posicion[]>> {
   return mapa;
 }
 
+/** Canibalizaciones de nuestros dominios (DinoRANK no gasta consultas con esto; copia de 1 día). */
+async function canibalizaciones(): Promise<(Canibalizacion & { dominio: string })[]> {
+  const res = await Promise.allSettled(
+    DOMINIOS.map(async ({ dominio }) => {
+      const copia = await leer<Copia<Canibalizacion[]>>(K_CANIBAL(dominio));
+      if (copia) return copia.datos.map((g) => ({ ...g, dominio }));
+      const { grupos } = leerCanibalizaciones(await llamarDinorank("canibalizaciones", { domain: dominio, country: "es", language: "es", consejos: false }, 15_000));
+      await guardar(K_CANIBAL(dominio), { fecha: new Date().toISOString(), datos: grupos }, 1);
+      return grupos.map((g) => ({ ...g, dominio }));
+    })
+  );
+  return res.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+}
+
+const fechaISO = (diasAtras: number) => new Date(Date.now() - diasAtras * 86400_000).toISOString().slice(0, 10);
+
 export async function GET() {
   const [historial, lista, fichas] = await Promise.all([leer<EnHistorial[]>(K_HISTORIAL), leer<EnLista[]>(K_LISTA), leer<Ficha[]>(K_FICHAS)]);
   return Response.json({ configurado: dinorankConfigurado(), paises: PAISES, historial: historial ?? [], lista: lista ?? [], fichas: fichas ?? [], diasCopia: DIAS_COPIA });
@@ -111,6 +150,31 @@ export async function POST(req: NextRequest) {
   if (!dinorankConfigurado()) return error("Falta la clave de DinoRANK: añade DINORANK_API_KEY en Vercel (DinoRANK › Perfil › API).");
 
   try {
+    if (cuerpo.accion === "sc") {
+      const url = /^https?:\/\/\S+$/.test(String(cuerpo.url ?? "").trim()) ? String(cuerpo.url).trim().slice(0, 300) : "";
+      if (!url) return error("Pon la URL de tu página para ver sus búsquedas reales");
+      const dominio = new URL(url).hostname.replace(/^www\./, "");
+      const clave = K_SC(url);
+      const copia = !cuerpo.forzar ? await leer<Copia<ResultadoSC>>(clave) : null;
+      if (copia) return Response.json({ sc: copia.datos, fecha: copia.fecha, desdeCopia: true });
+      // Últimos 28 días cerrados (Search Console tarda unos 3 días en tener los datos)
+      const desde = fechaISO(30);
+      const hasta = fechaISO(3);
+      const json = await llamarDinorank("searchconsole", { domain: dominio, country: "ES", language: "es", from: desde, to: hasta, url }, 55_000);
+      const sc = leerSearchConsole(url, desde, hasta, json);
+      const fecha = new Date().toISOString();
+      if (!sc.sinReconocer) await guardar(clave, { fecha, datos: sc }, 1);
+      return Response.json({ sc, fecha, desdeCopia: false });
+    }
+
+    if (cuerpo.accion === "canibal-crudo") {
+      // Para ajustar la lectura: respuesta tal cual de un dominio
+      const dominio = DOMINIOS.find((d) => d.dominio === palabra)?.dominio ?? DOMINIOS[0].dominio;
+      const json = await llamarDinorank("canibalizaciones", { domain: dominio, country: "es", language: "es", consejos: false }, 25_000);
+      const { grupos, crudo } = leerCanibalizaciones(json);
+      return Response.json({ grupos: grupos.slice(0, 20), total: grupos.length, crudo });
+    }
+
     if (cuerpo.accion === "tfidf") {
       const url = /^https?:\/\/\S+$/.test(String(cuerpo.url ?? "").trim()) ? String(cuerpo.url).trim().slice(0, 300) : "";
       const clave = K_TFIDF(pais, palabra, url);
@@ -154,7 +218,20 @@ export async function POST(req: NextRequest) {
         /* sin posiciones: el panel sale igual */
       }
     }
-    return Response.json({ resultado, fecha, desdeCopia: !!copia, posiciones: pos });
+    // Aviso de canibalización: varias URLs nuestras salen por esta búsqueda
+    let canibal: (Canibalizacion & { dominio: string })[] = [];
+    if (pais === "es") {
+      try {
+        const n = normalizar(palabra);
+        canibal = (await canibalizaciones()).filter((g) => {
+          const k = normalizar(g.palabra);
+          return k === n || (n.length >= 6 && (k.includes(n) || n.includes(k)) && k.length >= 6);
+        }).slice(0, 10);
+      } catch {
+        /* sin aviso */
+      }
+    }
+    return Response.json({ resultado, fecha, desdeCopia: !!copia, posiciones: pos, canibal });
   } catch (e) {
     return error(e instanceof Error ? e.message : "Error con DinoRANK", 502);
   }
@@ -185,6 +262,10 @@ function limpiarFichas(fichas: unknown[]): Ficha[] {
           dificultad: n(r.dificultad),
           cpc: n(r.cpc),
           competencia: n(r.competencia) ?? (typeof r.competencia === "string" ? r.competencia.slice(0, 30) : undefined),
+          estimada: r.estimada === true ? true : undefined,
+          impresiones: n(r.impresiones),
+          clics: n(r.clics),
+          posicion: n(r.posicion),
         }))
         .filter((r) => r.palabra)
         .slice(0, 300),
