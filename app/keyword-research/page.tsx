@@ -36,7 +36,7 @@ type Termino = { termino: string; valores: Record<string, number> };
 type ResultadoTfidf = { palabra: string; columnas: string[]; terminos: Termino[]; conNuestra?: boolean; sinReconocer?: string; crudo: string };
 type FilaSC = { palabra: string; clics?: number; impresiones?: number; posicion?: number; ctr?: number; url?: string };
 type ResultadoSC = { url: string; desde: string; hasta: string; filas: FilaSC[]; sinReconocer?: string; crudo: string };
-type Canibalizacion = { palabra: string; dominio: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number }[] };
+type Canibalizacion = { palabra: string; dominio: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number; dispositivos?: string[] }[] };
 type Posicion = { pos: number | null; dominio: string; negocio: string; url?: string };
 type EnHistorial = { palabra: string; pais: string; fecha: string; volumen?: number; ideas: number };
 type NegocioLista = "tienda" | "aquatherapia" | "";
@@ -1161,6 +1161,7 @@ export default function KeywordResearchPage() {
                             {u.impresiones !== undefined && ` · ${formatear(u.impresiones, "num")} impr.`}
                             {u.clics !== undefined && ` · ${formatear(u.clics, "num")} clics`}
                             {u.posicion !== undefined && ` · pos. ${dec(u.posicion)}`}
+                            {!!u.dispositivos?.length && ` (${u.dispositivos.join(", ")})`}
                           </li>
                         ))}
                       </ul>
