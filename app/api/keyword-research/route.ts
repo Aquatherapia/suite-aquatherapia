@@ -9,8 +9,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const DIAS_COPIA = 30;
-const K_BUSQUEDA = (pais: string, p: string) => `kr:busqueda:${pais}:${normalizar(p)}`;
-const K_TFIDF = (pais: string, p: string, url: string) => `kr:tfidf:${pais}:${normalizar(p)}${url ? `:${url}` : ""}`;
+// La versión cambia cuando cambia la lectura de las respuestas, para no usar copias leídas a la antigua
+const VERSION = 2;
+const K_BUSQUEDA = (pais: string, p: string) => `kr:v${VERSION}:busqueda:${pais}:${normalizar(p)}`;
+const K_TFIDF = (pais: string, p: string, url: string) => `kr:v${VERSION}:tfidf:${pais}:${normalizar(p)}${url ? `:${url}` : ""}`;
 const K_HISTORIAL = "kr:historial";
 const K_LISTA = "kr:lista";
 const K_FICHAS = "kr:fichas";

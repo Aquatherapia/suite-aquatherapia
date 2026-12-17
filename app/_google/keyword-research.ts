@@ -16,6 +16,8 @@ export type Idea = {
   competencia?: number | string;
   intencion?: string;
   tendencia?: Mes[];
+  /** Parecido con la palabra buscada (score de DinoRANK, 0-1) */
+  relevancia?: number;
 };
 export type Lista = { clave: string; titulo: string; ideas: Idea[] };
 export type Serp = { posicion?: number; url: string; titulo?: string; dominio: string };
@@ -89,6 +91,16 @@ const texto = (o: Obj, re: RegExp) => {
 /** Serie mensual: [12, 30…], [{month, volume}…] o {"2026-01": 120…}. */
 function leerTendencia(v: unknown): Mes[] | undefined {
   const salida: Mes[] = [];
+  // DinoRANK: "20;30;20;…" (12 meses, del más antiguo al último mes cerrado)
+  if (typeof v === "string" && /^\s*\d+(\.\d+)?(\s*[;,]\s*\d+(\.\d+)?)+\s*$/.test(v)) {
+    const valores = v.split(/[;,]/).map((x) => Number(x.trim()));
+    const hoy = new Date();
+    valores.forEach((valor, i) => {
+      const d = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - (valores.length - i), 15));
+      salida.push({ mes: d.toISOString().slice(0, 7), valor });
+    });
+    return salida.length >= 2 ? salida : undefined;
+  }
   if (Array.isArray(v)) {
     v.forEach((x, i) => {
       const n = aNumero(x);
@@ -118,17 +130,37 @@ function leerIdea(o: Obj): Idea | null {
   const palabra = texto(o, K_PALABRA);
   if (!palabra || palabra.length > 120) return null;
   const comp = campo(o, K_COMPETENCIA)?.[1];
+  const compNum = aNumero(comp);
   const tend = campo(o, K_TENDENCIA)?.[1];
+  // DinoRANK: cuántos de los 10 primeros resultados de Google son de compra o de información
+  const trans = aNumero(o.transaccionales);
+  const info = aNumero(o.informativas);
+  const intencion =
+    texto(o, K_INTENCION) ??
+    (trans !== null && info !== null && trans + info > 0 ? `${trans >= info ? "Transaccional" : "Informativa"} (${trans} resultados de compra y ${info} informativos)` : undefined);
   return {
     palabra,
     volumen: num(o, K_VOLUMEN),
     dificultad: num(o, K_DIFICULTAD),
     cpc: num(o, K_CPC),
-    competencia: aNumero(comp) ?? (typeof comp === "string" && comp.trim() ? comp.trim() : undefined),
-    intencion: texto(o, K_INTENCION),
+    // La competencia de DinoRANK (la de Google Ads) va de 0 a 1: se pasa a 0-100
+    competencia: compNum !== null ? Math.round(compNum <= 1 ? compNum * 100 : compNum) : typeof comp === "string" && comp.trim() ? comp.trim() : undefined,
+    intencion,
     tendencia: tend !== undefined ? leerTendencia(tend) : undefined,
   };
 }
+
+const TIPOS: Record<string, string> = {
+  relacionada: "Relacionadas",
+  relacionadas: "Relacionadas",
+  concordancia_amplia: "Concordancia amplia",
+  concordancia_exacta: "Concordancia exacta",
+  concordancia_frase: "Concordancia de frase",
+  pregunta: "Preguntas",
+  preguntas: "Preguntas",
+  sugerencia: "Sugerencias",
+};
+const tituloTipo = (t: string) => TIPOS[t.toLowerCase()] ?? t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, " ");
 
 function tituloLista(ruta: string[]): string {
   const k = ruta.filter((x) => !/^\d+$/.test(x) && !/^data$/i.test(x)).join(" ");
@@ -184,6 +216,22 @@ function recorrer(v: unknown, ruta: string[], listas: Lista[], serps: Serp[][], 
   } else if (esObj(v)) {
     // Diccionario {«palabra»: {volume…}}
     const vals = Object.entries(v);
+    // Diccionario {id: {keyword, vol, tipo…}} (formato de DinoRANK): una lista por «tipo»
+    const conPalabra = vals.filter(([, x]) => esObj(x) && campo(x as Obj, K_PALABRA));
+    const clavesId = vals.filter(([k]) => /^\d+$/.test(k)).length >= vals.length / 2;
+    if (vals.length >= 2 && (clavesId || vals.length >= 3) && conPalabra.length >= vals.length / 2) {
+      const porTipo = new Map<string, Idea[]>();
+      for (const [, x] of conPalabra) {
+        const idea = leerIdea(x as Obj);
+        if (!idea) continue;
+        const tipo = typeof (x as Obj).tipo === "string" ? String((x as Obj).tipo) : "";
+        const score = aNumero((x as Obj).score);
+        (porTipo.get(tipo) ?? porTipo.set(tipo, []).get(tipo)!).push(score !== null ? { ...idea, relevancia: score } : idea);
+      }
+      for (const [tipo, ideas] of porTipo)
+        listas.push({ clave: [...ruta, tipo].join("."), titulo: tipo ? tituloTipo(tipo) : tituloLista(ruta), ideas });
+      return;
+    }
     if (vals.length >= 2 && vals.every(([, x]) => esObj(x) && campo(x as Obj, K_VOLUMEN) && !campo(x as Obj, K_PALABRA))) {
       const ideas = vals.map(([k, x]) => leerIdea({ keyword: k, ...(x as Obj) })).filter((x): x is Idea => !!x);
       listas.push({ clave: ruta.join("."), titulo: tituloLista(ruta), ideas });
@@ -223,7 +271,27 @@ export const normalizar = (t: string) =>
     .replace(/[^a-z0-9ñ]+/g, " ")
     .trim();
 
-const CONOCIDOS = [K_PALABRA, K_VOLUMEN, K_DIFICULTAD, K_CPC, K_COMPETENCIA, K_INTENCION, K_TENDENCIA];
+const CONOCIDOS = [K_PALABRA, K_VOLUMEN, K_DIFICULTAD, K_CPC, K_COMPETENCIA, K_INTENCION, K_TENDENCIA, /^(id|tipo|score|serp|informativas|transaccionales)$/i];
+
+/** SERP de DinoRANK: texto JSON {"1": url, "2": url…} dentro de la palabra. */
+function leerSerpDinorank(v: unknown): Serp[] {
+  let o: unknown = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  if (!esObj(o)) return [];
+  return Object.entries(o)
+    .filter(([k, u]) => /^\d+$/.test(k) && typeof u === "string" && /^https?:\/\//.test(u))
+    .map(([k, u]) => {
+      const url = String(u).replace(/&amp;/g, "&").replace(/[?&]srsltid=[^&]*/, "").replace(/\?$/, "");
+      return { posicion: Number(k), url, dominio: dominioDe(url) };
+    })
+    .sort((a, b) => a.posicion - b.posicion);
+}
 
 export function leerKeywordResearch(palabra: string, pais: string, json: unknown): ResultadoKR {
   const crudo = JSON.stringify(json, null, 1).slice(0, 12_000);
@@ -257,7 +325,8 @@ export function leerKeywordResearch(palabra: string, pais: string, json: unknown
       };
     })
     .filter((l) => l.ideas.length);
-  const serp = serps.sort((a, b) => b.length - a.length)[0] ?? [];
+  const serpSemilla = so ? leerSerpDinorank(so.serp) : [];
+  const serp = serpSemilla.length ? serpSemilla : serps.sort((a, b) => b.length - a.length)[0] ?? [];
   const nada = !so && !limpias.length && !serp.length;
   return {
     palabra,
@@ -272,8 +341,80 @@ export function leerKeywordResearch(palabra: string, pais: string, json: unknown
   };
 }
 
+// Palabras vacías que no sirven solas como término semántico
+const VACIAS = new Set(
+  "a al algo ante como con contra cual de del desde donde el ella en entre era es esa ese eso esta este esto ha hay la las le lo los mas me mi mis muy no nos o para pero por que se sin sobre su sus te tu tus un una uno unos y ya yo the and of to in for on with you your is are by at from or it this that more all our we be as an www com es html http https".split(" ")
+);
+
+/**
+ * Formato de DinoRANK (visto el 17/12/2026): data.analysis.absolutos = { url: { palabras: {«término»: veces},
+ * palabras2: {…}, palabras3: {…}, encabezados, vecesKeyword, nPalabras } } por cada página que sale en Google.
+ * Las semánticas son los términos que usan varias de esas páginas: se cuenta en cuántas sale cada uno.
+ */
+function tfidfDinorank(palabra: string, json: unknown): Termino[] | null {
+  let absolutos: Obj | null = null;
+  const buscar = (v: unknown, prof: number) => {
+    if (absolutos || prof > 5 || !esObj(v)) return;
+    if (esObj(v.absolutos)) absolutos = v.absolutos;
+    else Object.values(v).forEach((x) => buscar(x, prof + 1));
+  };
+  buscar(json, 0);
+  if (!absolutos) return null;
+  const paginas = Object.values(absolutos as Obj).filter(esObj);
+  if (!paginas.length) return null;
+  const cuenta = new Map<string, { paginas: number; veces: number }>();
+  const semilla = new Set(normalizar(palabra).split(" "));
+  for (const p of paginas) {
+    for (const bloque of ["palabras", "palabras2", "palabras3"]) {
+      const dic = p[bloque];
+      if (!esObj(dic)) continue;
+      for (const [t, n] of Object.entries(dic)) {
+        const termino = t.trim().toLowerCase();
+        const partes = normalizar(termino).split(" ").filter(Boolean);
+        if (!partes.length || termino.length < 3 || termino.length > 60) continue;
+        if (/^\d+$/.test(normalizar(termino))) continue;
+        // Fuera los que empiezan o acaban en palabra vacía, los que son solo palabras vacías y las repeticiones («crema … crema»)
+        if (VACIAS.has(partes[0]) || VACIAS.has(partes[partes.length - 1])) continue;
+        if (new Set(partes).size < partes.length) continue;
+        if (partes.every((x) => semilla.has(x))) continue;
+        const c = cuenta.get(termino) ?? { paginas: 0, veces: 0 };
+        c.paginas += 1;
+        c.veces += aNumero(n) ?? 1;
+        cuenta.set(termino, c);
+      }
+    }
+  }
+  const minimo = paginas.length >= 3 ? 2 : 1;
+  let terminos = [...cuenta.entries()]
+    .filter(([, c]) => c.paginas >= minimo)
+    .sort((a, b) => b[1].paginas - a[1].paginas || b[1].veces - a[1].veces);
+  // Si una frase larga ya incluye otra igual de frecuente, sobra la corta (p. ej. «barras» dentro de «barras y brillos»)
+  terminos = terminos.filter(
+    ([t, c]) => !terminos.some(([o, oc]) => o !== t && o.includes(t) && oc.paginas >= c.paginas && oc.veces >= c.veces * 0.8)
+  );
+  return terminos.slice(0, 150).map(([termino, c]) => ({ termino, valores: { páginas: c.paginas, veces: c.veces } }));
+}
+
+/** Resumen de la estructura de la respuesta (claves y tamaños), para ajustar la lectura sin la respuesta entera. */
+function estructura(v: unknown, prof = 0, max = 4): string {
+  const sangria = "  ".repeat(prof);
+  if (Array.isArray(v)) return `[${v.length}]` + (v.length && prof < max ? "\n" + sangria + "  0: " + estructura(v[0], prof + 1, max) : "");
+  if (!esObj(v)) return typeof v === "string" ? `"${v.slice(0, 40)}"` : String(v);
+  const ents = Object.entries(v);
+  if (prof >= max) return `{${ents.length} claves}`;
+  // Diccionarios largos (URLs, términos): solo la primera
+  const muestra = ents.length > 8 ? ents.slice(0, 1) : ents;
+  return (
+    `{${ents.length}}` +
+    muestra.map(([k, x]) => `\n${sangria}  ${k.slice(0, 60)}: ${estructura(x, prof + 1, max)}`).join("") +
+    (ents.length > muestra.length ? `\n${sangria}  … ${ents.length - muestra.length} más` : "")
+  );
+}
+
 export function leerTfidf(palabra: string, json: unknown): ResultadoTfidf {
-  const crudo = JSON.stringify(json, null, 1).slice(0, 12_000);
+  const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 12_000);
+  const propios = tfidfDinorank(palabra, json);
+  if (propios) return { palabra, columnas: ["páginas", "veces"], terminos: propios, crudo };
   // La lista más larga de objetos con un término y algún número
   let mejor: Obj[] = [];
   let sueltos: string[] = [];
