@@ -7,7 +7,18 @@ import "./kr.css";
 
 // ── Tipos (los mismos que devuelve /api/keyword-research) ──
 type Mes = { mes: string; valor: number };
-type Idea = { palabra: string; volumen?: number; dificultad?: number; cpc?: number; competencia?: number | string; intencion?: string; tendencia?: Mes[]; relevancia?: number };
+type Idea = {
+  palabra: string;
+  volumen?: number;
+  dificultad?: number;
+  cpc?: number;
+  competencia?: number | string;
+  intencion?: string;
+  tendencia?: Mes[];
+  relevancia?: number;
+  dificultadEstimada?: number;
+  dificultadDetalle?: string;
+};
 type Lista = { clave: string; titulo: string; ideas: Idea[] };
 type Serp = { posicion?: number; url: string; titulo?: string; dominio: string };
 type ResultadoKR = {
@@ -22,12 +33,15 @@ type ResultadoKR = {
   crudo: string;
 };
 type Termino = { termino: string; valores: Record<string, number> };
-type ResultadoTfidf = { palabra: string; columnas: string[]; terminos: Termino[]; sinReconocer?: string; crudo: string };
+type ResultadoTfidf = { palabra: string; columnas: string[]; terminos: Termino[]; conNuestra?: boolean; sinReconocer?: string; crudo: string };
+type FilaSC = { palabra: string; clics?: number; impresiones?: number; posicion?: number; ctr?: number; url?: string };
+type ResultadoSC = { url: string; desde: string; hasta: string; filas: FilaSC[]; sinReconocer?: string; crudo: string };
+type Canibalizacion = { palabra: string; dominio: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number }[] };
 type Posicion = { pos: number | null; dominio: string; negocio: string; url?: string };
 type EnHistorial = { palabra: string; pais: string; fecha: string; volumen?: number; ideas: number };
 type NegocioLista = "tienda" | "aquatherapia" | "";
 type EnLista = { palabra: string; volumen?: number; dificultad?: number; cpc?: number; negocio?: NegocioLista; nota?: string; desde?: string; fecha: string };
-type Busqueda = { resultado: ResultadoKR; fecha: string; desdeCopia: boolean; posiciones: Record<string, Posicion[]> };
+type Busqueda = { resultado: ResultadoKR; fecha: string; desdeCopia: boolean; posiciones: Record<string, Posicion[]>; canibal?: Canibalizacion[] };
 
 const PAIS_NOMBRE: Record<string, string> = { es: "España", mx: "México", pt: "Portugal", fr: "Francia", it: "Italia", de: "Alemania", gb: "Reino Unido", us: "EE. UU." };
 const NEGOCIO_CORTO: Record<string, string> = { tienda: "Tienda", aquatherapia: "Aquatherapia" };
@@ -40,20 +54,28 @@ const normalizar = (t: string) =>
     .replace(/[^a-z0-9ñ]+/g, " ")
     .trim();
 
+const diaMes = (f: string) => f.split("-").reverse().slice(0, 2).join("/");
 const fechaHora = (iso: string) => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-function Dificultad({ v }: { v?: number }) {
+function Dificultad({ v, aprox, detalle }: { v?: number; aprox?: boolean; detalle?: string }) {
   if (v === undefined) return <span className="gg-gris">—</span>;
   const clase = v < 30 ? "kr-dif-facil" : v < 60 ? "kr-dif-media" : "kr-dif-dificil";
+  const nivel = v < 30 ? "Fácil" : v < 60 ? "Media" : "Difícil";
   return (
-    <span className={`kr-dif ${clase}`} title={v < 30 ? "Fácil" : v < 60 ? "Media" : "Difícil"}>
+    <span className={`kr-dif ${clase}`} title={aprox ? `${nivel} (estimada por la Suite). ${detalle ?? ""}` : nivel}>
+      {aprox ? "≈" : ""}
       {formatear(v, "dec")}
     </span>
   );
 }
 
-/** Lo difícil que es: la dificultad si DinoRANK la da y, si no, su competencia (0-100). */
-const dureza = (i: Idea) => i.dificultad ?? (typeof i.competencia === "number" ? i.competencia : undefined);
+/** Dificultad de DinoRANK si la da y, si no, la estimada por la Suite según quién sale en el top 10. */
+const dificultadDe = (i: Idea) => i.dificultad ?? i.dificultadEstimada;
+/** Lo difícil que es: la dificultad (de DinoRANK o estimada) y, si no hay, su competencia (0-100). */
+const dureza = (i: Idea) => dificultadDe(i) ?? (typeof i.competencia === "number" ? i.competencia : undefined);
+function DificultadIdea({ i }: { i: Idea }) {
+  return i.dificultad !== undefined ? <Dificultad v={i.dificultad} /> : <Dificultad v={i.dificultadEstimada} aprox detalle={i.dificultadDetalle} />;
+}
 
 const eur = (v?: number) => (v === undefined ? "—" : v.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2 }));
 /** Números con dos decimales si son pequeños (0,38) y sin decimales si son grandes. */
@@ -165,7 +187,7 @@ function TablaIdeas({
       return lista.sort((a, b) => p(b) - p(a) || (b.volumen ?? -1) - (a.volumen ?? -1));
     }
     const campo = orden.campo;
-    const val = (i: Idea) => (campo === "palabra" ? i.palabra : i[campo]);
+    const val = (i: Idea) => (campo === "palabra" ? i.palabra : campo === "dificultad" ? dificultadDe(i) : i[campo]);
     return lista.sort((a, b) => {
       const x = val(a);
       const y = val(b);
@@ -178,7 +200,7 @@ function TablaIdeas({
   }, [todas, filtro, volMin, difMax, sinNosotros, orden, posiciones]);
 
   const hay = (k: keyof Idea) => todas.some((i) => i[k] !== undefined);
-  const col = { volumen: hay("volumen"), dificultad: hay("dificultad"), cpc: hay("cpc"), competencia: hay("competencia"), intencion: hay("intencion") };
+  const col = { volumen: hay("volumen"), dificultad: hay("dificultad") || hay("dificultadEstimada"), cpc: hay("cpc"), competencia: hay("competencia"), intencion: hay("intencion") };
   const conNosotros = Object.keys(posiciones).length > 0;
   const cab = (campo: Orden["campo"], texto: string, n = true) => (
     <th className={`kr-orden${n ? " n" : ""}`} onClick={() => setOrden((o) => ({ campo, desc: o.campo === campo ? !o.desc : campo !== "palabra" && campo !== "dificultad" }))}>
@@ -193,7 +215,7 @@ function TablaIdeas({
       ...filas.map((i) => [
         i.palabra,
         i.volumen,
-        i.dificultad,
+        dificultadDe(i),
         i.cpc,
         i.competencia,
         i.intencion,
@@ -261,7 +283,7 @@ function TablaIdeas({
                   {col.volumen && <td className="n">{formatear(i.volumen ?? null, "num")}</td>}
                   {col.dificultad && (
                     <td className="n">
-                      <Dificultad v={i.dificultad} />
+                      <DificultadIdea i={i} />
                     </td>
                   )}
                   {col.cpc && <td className="n kr-sec">{eur(i.cpc)}</td>}
@@ -287,13 +309,25 @@ function TablaIdeas({
         </div>
       )}
       <p className="gg-panel-nota">
-        Pulsa una palabra para investigarla y la estrella para guardarla en Mi lista. {conNosotros && "«Nosotros» es nuestra posición en las palabras que seguimos en DinoRANK."}
+        Pulsa una palabra para investigarla y la estrella para guardarla en Mi lista. {col.dificultad && "La dificultad con ≈ la estima la Suite según quién sale en el top 10 de Google (webs grandes, de la marca o pequeñas). "}{conNosotros && "«Nosotros» es nuestra posición en las palabras que seguimos en DinoRANK."}
       </p>
     </div>
   );
 }
 
-type Relacionada = { palabra: string; volumen?: number; dificultad?: number; competencia?: number | string; cpc?: number };
+type Relacionada = {
+  palabra: string;
+  volumen?: number;
+  dificultad?: number;
+  competencia?: number | string;
+  cpc?: number;
+  /** La dificultad es la estimada por la Suite */
+  estimada?: boolean;
+  /** De las búsquedas reales de la URL (Search Console vía DinoRANK) */
+  impresiones?: number;
+  clics?: number;
+  posicion?: number;
+};
 type Ficha = { keyword: string; url?: string; pais: string; semanticas: string[]; relacionadas: Relacionada[]; fecha: string };
 
 /** Marcada de entrada en la ficha si comparte con la palabra buscada todas sus palabras menos una como mucho. */
@@ -322,9 +356,17 @@ function ideasUnicas(r: ResultadoKR): Idea[] {
 }
 
 const textoRelacionada = (i: Relacionada) => {
+  if (i.impresiones !== undefined) {
+    const sc = [
+      `${formatear(i.impresiones, "num")} impr.`,
+      i.clics !== undefined ? `${formatear(i.clics, "num")} clics` : "",
+      i.posicion !== undefined ? `pos. ${dec(i.posicion)}` : "",
+    ].filter(Boolean);
+    return `${i.palabra} (${sc.join(" · ")})`;
+  }
   const partes = [
     i.volumen !== undefined ? `${formatear(i.volumen, "num")} búsq.` : "",
-    i.dificultad !== undefined ? `dificultad ${dec(i.dificultad)}` : "",
+    i.dificultad !== undefined ? `dificultad ${i.estimada ? "≈" : ""}${dec(i.dificultad)}` : "",
     i.competencia !== undefined ? `competencia ${comp(i.competencia)}` : "",
   ].filter(Boolean);
   return partes.length ? `${i.palabra} (${partes.join(" · ")})` : i.palabra;
@@ -355,6 +397,14 @@ function PanelFicha({
     new Set(guardada ? guardada.relacionadas.map((x) => normalizar(x.palabra)) : ideas.filter((i) => pareceDeLaPalabra(i.palabra, r.palabra)).map((i) => normalizar(i.palabra)))
   );
   const [ordenSem, setOrdenSem] = useState<"az" | "peso">("az");
+  const [urlTfidf, setUrlTfidf] = useState("");
+  // Búsquedas reales de la URL (Search Console vía DinoRANK)
+  const scGuardadas: FilaSC[] = (guardada?.relacionadas ?? []).filter((x) => x.impresiones !== undefined).map((x) => ({ palabra: x.palabra, impresiones: x.impresiones, clics: x.clics, posicion: x.posicion }));
+  const [verRel, setVerRel] = useState<"ideas" | "sc">(scGuardadas.length ? "sc" : "ideas");
+  const [sc, setSc] = useState<{ sc: ResultadoSC; fecha: string; desdeCopia: boolean } | null>(null);
+  const [selSc, setSelSc] = useState<Set<string>>(new Set(scGuardadas.map((x) => normalizar(x.palabra))));
+  const [cargandoSc, setCargandoSc] = useState(false);
+  const [errorSc, setErrorSc] = useState("");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -372,6 +422,7 @@ function PanelFicha({
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "No se pudieron sacar las palabras semánticas");
       setTfidf(d);
+      setUrlTfidf(url.trim());
       if (!d.tfidf.sinReconocer) {
         const lista: Termino[] = d.tfidf.terminos.filter((t: Termino) => normalizar(t.termino) !== normalizar(r.palabra));
         setSemanticas(lista);
@@ -385,10 +436,50 @@ function PanelFicha({
     }
   }
 
-  const peso = (t: Termino) => Object.values(t.valores)[0] ?? 0;
+  async function sacarSc(forzar = false) {
+    setCargandoSc(true);
+    setErrorSc("");
+    try {
+      const res = await fetch("/api/keyword-research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "sc", palabra: r.palabra, pais: r.pais, url: url.trim(), forzar }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "No se pudieron traer las búsquedas de Search Console");
+      setSc(d);
+    } catch (e) {
+      setErrorSc(e instanceof Error ? e.message : "No se pudieron traer las búsquedas de Search Console");
+    } finally {
+      setCargandoSc(false);
+    }
+  }
+
+  const peso = (t: Termino) => t.valores.peso ?? t.valores["páginas"] ?? Object.values(t.valores)[0] ?? 0;
+  // Qué semánticas usa ya nuestra página (si DinoRANK la ha analizado con la URL)
+  const conNuestra = !!tfidf?.tfidf.conNuestra;
+  const tiene = (t: Termino) => (t.valores.tuya ?? 0) > 0;
+  const faltan = conNuestra && semanticas ? semanticas.filter((t) => !tiene(t)) : [];
   const semOrdenadas = semanticas ? [...semanticas].sort((a, b) => (ordenSem === "az" ? a.termino.localeCompare(b.termino, "es") : peso(b) - peso(a))) : [];
   const semElegidas = semOrdenadas.filter((t) => selSem.has(t.termino)).map((t) => t.termino);
-  const relElegidas: Relacionada[] = ideas.filter((i) => selRel.has(normalizar(i.palabra)));
+  const filasSc: FilaSC[] = sc && !sc.sc.sinReconocer ? sc.sc.filas : scGuardadas;
+  const relIdeas: Relacionada[] = ideas
+    .filter((i) => selRel.has(normalizar(i.palabra)))
+    .map((i) => ({
+      palabra: i.palabra,
+      volumen: i.volumen,
+      dificultad: dificultadDe(i),
+      estimada: i.dificultad === undefined && i.dificultadEstimada !== undefined ? true : undefined,
+      competencia: i.competencia,
+      cpc: i.cpc,
+    }));
+  const yaEnIdeas = new Set(relIdeas.map((i) => normalizar(i.palabra)));
+  const relElegidas: Relacionada[] = [
+    ...relIdeas,
+    ...filasSc
+      .filter((f) => selSc.has(normalizar(f.palabra)) && !yaEnIdeas.has(normalizar(f.palabra)))
+      .map((f) => ({ palabra: f.palabra, impresiones: f.impresiones ?? 0, clics: f.clics, posicion: f.posicion })),
+  ];
 
   /** Filas como la hoja: Semánticas · Relacionadas y competencia · Url · Keyword principal */
   function filas() {
@@ -452,7 +543,10 @@ function PanelFicha({
           </div>
           {!semanticas && (
             <div className="kr-ficha-vacia">
-              <p>Las saca DinoRANK (TF-IDF) de las páginas que salen arriba en Google{url.trim() ? " y de tu URL" : ""}. Gasta una consulta.</p>
+              <p>
+                Las saca DinoRANK (TF-IDF) de las páginas que salen arriba en Google
+                {url.trim() ? " y mira cuáles usa ya tu URL" : ". Pon antes tu URL para ver cuáles le faltan a tu página"}. Gasta una consulta.
+              </p>
               <button className="kr-peq" onClick={() => sacarSemanticas()} disabled={cargando}>
                 {cargando ? "Sacando…" : "Sacar las semánticas"}
               </button>
@@ -478,12 +572,26 @@ function PanelFicha({
                 />
                 <button className="kr-enlace" onClick={() => setSelSem(new Set(semanticas.map((t) => t.termino)))}>Todas</button>
                 <button className="kr-enlace" onClick={() => setSelSem(new Set())}>Ninguna</button>
+                {conNuestra && faltan.length > 0 && (
+                  <button className="kr-enlace" onClick={() => setSelSem(new Set(faltan.map((t) => t.termino)))}>Solo las que faltan</button>
+                )}
               </div>
+              {conNuestra && (
+                <div className={`gg-aviso ${faltan.length > semanticas.length / 2 ? "gg-aviso-error" : ""}`} style={{ margin: "6px 0", fontSize: 13 }}>
+                  Tu página usa <b>{semanticas.length - faltan.length}</b> de {semanticas.length}. Le faltan <b>{faltan.length}</b>.
+                </div>
+              )}
+              {!conNuestra && tfidf && !tfidf.tfidf.sinReconocer && (
+                <p className="gg-periodo" style={{ margin: "4px 0" }}>
+                  {urlTfidf ? "DinoRANK no ha devuelto el análisis de tu URL." : "Sin URL no se puede ver cuáles le faltan a tu página."}
+                </p>
+              )}
               <ul className="kr-ficha-lista">
                 {semOrdenadas.map((t) => (
                   <li key={t.termino}>
                     <label>
                       <input type="checkbox" checked={selSem.has(t.termino)} onChange={() => alternar(selSem, t.termino, setSelSem)} /> {t.termino}
+                      {conNuestra && (tiene(t) ? <span className="kr-tiene" title={`Tu página la usa ${t.valores.tuya} ${t.valores.tuya === 1 ? "vez" : "veces"}`}>✓ en tu página</span> : <span className="kr-falta">falta</span>)}
                     </label>
                   </li>
                 ))}
@@ -491,8 +599,8 @@ function PanelFicha({
               {(tfidf || guardada) && (
                 <p className="gg-periodo" style={{ marginTop: 6 }}>
                   {tfidf ? `${tfidf.desdeCopia ? "Copia guardada" : "Consultado"} el ${fechaHora(tfidf.fecha)}. ` : "De la ficha guardada. "}
-                  <button className="kr-enlace" style={{ color: "var(--azul)", fontSize: 12 }} onClick={() => sacarSemanticas(!!tfidf)} disabled={cargando}>
-                    {cargando ? "Sacando…" : "Volver a sacar"}
+                  <button className="kr-enlace" style={{ color: "var(--azul)", fontSize: 12 }} onClick={() => sacarSemanticas(!!tfidf && urlTfidf === url.trim())} disabled={cargando}>
+                    {cargando ? "Sacando…" : tfidf && urlTfidf !== url.trim() ? "Volver a sacar con la URL nueva" : "Volver a sacar"}
                   </button>
                 </p>
               )}
@@ -501,35 +609,106 @@ function PanelFicha({
         </div>
         <div>
           <div className="kr-ficha-tit kr-azul">
-            Palabras clave relacionadas y competencia <small>({selRel.size} de {ideas.length})</small>
+            Palabras clave relacionadas y competencia <small>({relElegidas.length} elegidas)</small>
           </div>
-          {ideas.length ? (
+          <Segmentos
+            opciones={[
+              { valor: "ideas", nombre: `Ideas de DinoRANK (${selRel.size}/${ideas.length})` },
+              { valor: "sc", nombre: `Búsquedas reales de tu URL${filasSc.length ? ` (${selSc.size}/${filasSc.length})` : ""}` },
+            ]}
+            valor={verRel}
+            onChange={setVerRel}
+          />
+          {verRel === "ideas" &&
+            (ideas.length ? (
+              <>
+                <div className="kr-ficha-acc">
+                  <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.map((i) => normalizar(i.palabra))))}>Todas</button>
+                  <button className="kr-enlace" onClick={() => setSelRel(new Set())}>Ninguna</button>
+                  <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => pareceDeLaPalabra(i.palabra, r.palabra)).map((i) => normalizar(i.palabra))))}>Las que se parecen</button>
+                  <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => (i.volumen ?? 0) > 0).map((i) => normalizar(i.palabra))))}>Solo con búsquedas</button>
+                </div>
+                <ul className="kr-ficha-lista">
+                  {ideas.map((i) => {
+                    const k = normalizar(i.palabra);
+                    return (
+                      <li key={k}>
+                        <label>
+                          <input type="checkbox" checked={selRel.has(k)} onChange={() => alternar(selRel, k, setSelRel)} /> <span className="kr-ficha-pal">{i.palabra}</span>
+                          <span className="kr-ficha-met">
+                            {i.volumen !== undefined && <span className="gg-gris">{formatear(i.volumen, "num")}</span>}
+                            {dificultadDe(i) !== undefined ? <DificultadIdea i={i} /> : dureza(i) !== undefined && <Dificultad v={dureza(i)} />}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            ) : (
+              <p className="gg-gris" style={{ fontSize: 13 }}>DinoRANK no ha devuelto palabras relacionadas.</p>
+            ))}
+          {verRel === "sc" && (
             <>
-              <div className="kr-ficha-acc">
-                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.map((i) => normalizar(i.palabra))))}>Todas</button>
-                <button className="kr-enlace" onClick={() => setSelRel(new Set())}>Ninguna</button>
-                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => pareceDeLaPalabra(i.palabra, r.palabra)).map((i) => normalizar(i.palabra))))}>Las que se parecen</button>
-                <button className="kr-enlace" onClick={() => setSelRel(new Set(ideas.filter((i) => (i.volumen ?? 0) > 0).map((i) => normalizar(i.palabra))))}>Solo con búsquedas</button>
-              </div>
-              <ul className="kr-ficha-lista">
-                {ideas.map((i) => {
-                  const k = normalizar(i.palabra);
-                  return (
-                    <li key={k}>
-                      <label>
-                        <input type="checkbox" checked={selRel.has(k)} onChange={() => alternar(selRel, k, setSelRel)} /> <span className="kr-ficha-pal">{i.palabra}</span>
-                        <span className="kr-ficha-met">
-                          {i.volumen !== undefined && <span className="gg-gris">{formatear(i.volumen, "num")}</span>}
-                          {dureza(i) !== undefined && <Dificultad v={dureza(i)} />}
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
+              {!filasSc.length && !sc?.sc.sinReconocer && (
+                <div className="kr-ficha-vacia">
+                  <p>
+                    {url.trim()
+                      ? "Las búsquedas por las que Google ya enseña tu URL (Search Console a través de DinoRANK), últimos 28 días. Sirven de relacionadas reales."
+                      : "Pon arriba la URL de tu página para ver por qué búsquedas sale ya en Google."}
+                  </p>
+                  <button className="kr-peq" onClick={() => sacarSc()} disabled={cargandoSc || !url.trim()}>
+                    {cargandoSc ? "Trayendo…" : "Traer búsquedas reales"}
+                  </button>
+                </div>
+              )}
+              {errorSc && <div className="gg-aviso gg-aviso-error" style={{ marginTop: 8 }}>{errorSc}</div>}
+              {sc?.sc.sinReconocer && (
+                <>
+                  <div className="gg-aviso gg-aviso-error">DinoRANK ha respondido, pero no trae búsquedas para esta URL o la Suite no reconoce el formato:</div>
+                  <pre className="kr-crudo">{sc.sc.sinReconocer}</pre>
+                </>
+              )}
+              {filasSc.length > 0 && (
+                <>
+                  <div className="kr-ficha-acc">
+                    <button className="kr-enlace" onClick={() => setSelSc(new Set(filasSc.map((f) => normalizar(f.palabra))))}>Todas</button>
+                    <button className="kr-enlace" onClick={() => setSelSc(new Set())}>Ninguna</button>
+                    <button className="kr-enlace" onClick={() => setSelSc(new Set(filasSc.filter((f) => (f.impresiones ?? 0) >= 100).map((f) => normalizar(f.palabra))))}>Con 100 impresiones o más</button>
+                  </div>
+                  <ul className="kr-ficha-lista">
+                    {filasSc.map((f) => {
+                      const k = normalizar(f.palabra);
+                      const pocas = (f.impresiones ?? 0) < 100;
+                      return (
+                        <li key={k}>
+                          <label>
+                            <input type="checkbox" checked={selSc.has(k)} onChange={() => alternar(selSc, k, setSelSc)} /> <span className="kr-ficha-pal">{f.palabra}</span>
+                            <span className="kr-ficha-met">
+                              <span className="gg-gris" title="Impresiones en 28 días">{formatear(f.impresiones ?? 0, "num")} impr.</span>
+                              {f.clics !== undefined && <span className="gg-gris">{formatear(f.clics, "num")} clics</span>}
+                              {f.posicion !== undefined && (
+                                <span className={pocas ? "gg-gris" : ""} title={pocas ? "Con menos de 100 impresiones la posición media no es fiable" : "Posición media"}>
+                                  pos. {dec(f.posicion)}
+                                  {pocas ? "*" : ""}
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="gg-periodo" style={{ marginTop: 6 }}>
+                    {sc ? `Del ${diaMes(sc.sc.desde)} al ${diaMes(sc.sc.hasta)}. ${sc.desdeCopia ? "Copia guardada" : "Consultado"} el ${fechaHora(sc.fecha)}. ` : "De la ficha guardada. "}
+                    * Con menos de 100 impresiones la posición no es fiable.{" "}
+                    <button className="kr-enlace" style={{ color: "var(--azul)", fontSize: 12 }} onClick={() => sacarSc(!!sc)} disabled={cargandoSc || !url.trim()}>
+                      {cargandoSc ? "Trayendo…" : "Volver a traer"}
+                    </button>
+                  </p>
+                </>
+              )}
             </>
-          ) : (
-            <p className="gg-gris" style={{ fontSize: 13 }}>DinoRANK no ha devuelto palabras relacionadas.</p>
           )}
         </div>
       </div>
@@ -543,7 +722,7 @@ function PanelFicha({
         </button>
       </div>
       {aviso && <p className="gg-panel-nota" style={{ color: "var(--ink)" }}>{aviso}</p>}
-      <p className="gg-panel-nota">Se copia con las mismas columnas que tu hoja: semánticas, relacionadas y competencia (con búsquedas y dificultad), URL y keyword principal.</p>
+      <p className="gg-panel-nota">Se copia con las mismas columnas que tu hoja: semánticas, relacionadas y competencia (con búsquedas y dificultad, o impresiones y posición si salen de Search Console), URL y keyword principal.</p>
       {tfidf && !tfidf.tfidf.sinReconocer && (
         <details style={{ marginTop: 8 }}>
           <summary className="gg-gris" style={{ fontSize: 12, cursor: "pointer" }}>
@@ -860,6 +1039,23 @@ export default function KeywordResearchPage() {
                     <span className="gg-kpi-cambio">{s!.dificultad < 30 ? "fácil" : s!.dificultad < 60 ? "media" : "difícil"}</span>
                   </div>
                 )}
+                {s!.dificultad === undefined && s!.dificultadEstimada !== undefined && (
+                  <div className="gg-kpi">
+                    <div className="gg-kpi-nombre">
+                      Dificultad estimada
+                      <span
+                        className="gg-info"
+                        title={`La calcula la Suite según quién sale en el top 10 de Google: cuantas más webs grandes (Amazon, Druni, Primor, revistas…) y de la propia marca, más difícil. ${s!.dificultadDetalle ?? ""}`}
+                      >
+                        ⓘ
+                      </span>
+                    </div>
+                    <div className="gg-kpi-valor">
+                      <Dificultad v={s!.dificultadEstimada} aprox detalle={s!.dificultadDetalle} />
+                    </div>
+                    <span className="gg-kpi-cambio">{s!.dificultadDetalle?.replace(/^Top 10 de Google: /, "") ?? ""}</span>
+                  </div>
+                )}
                 <div className="gg-kpi">
                   <div className="gg-kpi-nombre">CPC</div>
                   <div className="gg-kpi-valor">{eur(s!.cpc)}</div>
@@ -899,6 +1095,28 @@ export default function KeywordResearchPage() {
                   {enLista.has(normalizar(r.palabra)) ? "★ En Mi lista" : "☆ Añadir a Mi lista"}
                 </button>
               </div>
+              {!!busqueda!.canibal?.length && (
+                <div className="gg-aviso gg-aviso-error kr-canibal">
+                  <b>Ojo, canibalización:</b> Google enseña varias páginas nuestras para esta búsqueda y compiten entre ellas. Conviene elegir una y que las otras enlacen a ella.
+                  {busqueda!.canibal.map((g) => (
+                    <div key={g.dominio + g.palabra} style={{ marginTop: 6 }}>
+                      «{g.palabra}» en {g.dominio}:
+                      <ul>
+                        {g.urls.map((u) => (
+                          <li key={u.url}>
+                            <a href={u.url} target="_blank" rel="noreferrer">
+                              {u.url.replace(/^https?:\/\/(www\.)?/, "")}
+                            </a>
+                            {u.impresiones !== undefined && ` · ${formatear(u.impresiones, "num")} impr.`}
+                            {u.clics !== undefined && ` · ${formatear(u.clics, "num")} clics`}
+                            {u.posicion !== undefined && ` · pos. ${dec(u.posicion)}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
               {!!r.otros.length && (
                 <div className="kr-otros">
                   {r.otros.map((o) => (
