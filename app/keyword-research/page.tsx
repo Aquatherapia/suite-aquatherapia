@@ -465,7 +465,11 @@ function PanelFicha({
   // Qué semánticas usa ya nuestra página (si DinoRANK la ha analizado con la URL)
   const conNuestra = !!tfidf?.tfidf.conNuestra;
   const tiene = (t: Termino) => (t.valores.tuya ?? 0) > 0;
+  /** La usa, pero menos de la mitad de veces que la competencia de media */
+  const pocas = (t: Termino) => tiene(t) && t.valores.media !== undefined && t.valores.tuya! < t.valores.media * 0.5;
   const faltan = conNuestra && semanticas ? semanticas.filter((t) => !tiene(t)) : [];
+  const conPocas = conNuestra && semanticas ? semanticas.filter(pocas) : [];
+  const veces = (n: number) => `${dec(n)} ${n === 1 ? "vez" : "veces"}`;
   const semOrdenadas = semanticas ? [...semanticas].sort((a, b) => (ordenSem === "az" ? a.termino.localeCompare(b.termino, "es") : peso(b) - peso(a))) : [];
   const semElegidas = semOrdenadas.filter((t) => selSem.has(t.termino)).map((t) => t.termino);
   const filasSc: FilaSC[] = sc && !sc.sc.sinReconocer ? sc.sc.filas : scGuardadas;
@@ -583,10 +587,22 @@ function PanelFicha({
                 {conNuestra && faltan.length > 0 && (
                   <button className="kr-enlace" onClick={() => setSelSem(new Set(faltan.map((t) => t.termino)))}>Solo las que faltan</button>
                 )}
+                {conNuestra && faltan.length + conPocas.length > 0 && conPocas.length > 0 && (
+                  <button className="kr-enlace" onClick={() => setSelSem(new Set([...faltan, ...conPocas].map((t) => t.termino)))}>Las que faltan o usas poco</button>
+                )}
               </div>
               {conNuestra && (
                 <div className={`gg-aviso ${faltan.length > semanticas.length / 2 ? "gg-aviso-error" : ""}`} style={{ margin: "6px 0", fontSize: 13 }}>
-                  Tu página usa <b>{semanticas.length - faltan.length}</b> de {semanticas.length}. Le faltan <b>{faltan.length}</b>.
+                  Tu página usa <b>{semanticas.length - faltan.length}</b> de {semanticas.length}. Le faltan <b>{faltan.length}</b>
+                  {conPocas.length > 0 && (
+                    <>
+                      {" "}y usa pocas veces <b>{conPocas.length}</b>
+                    </>
+                  )}
+                  .
+                  <div style={{ fontSize: 12, marginTop: 4 }}>
+                    «✓»: la usas tanto como la competencia o casi, no hace falta añadirla. «Pocas veces»: la usas menos de la mitad que ellos de media, puedes repetirla alguna vez más. «Falta»: no la usas ninguna vez.
+                  </div>
                 </div>
               )}
               {!conNuestra && tfidf && !tfidf.tfidf.sinReconocer && (
@@ -599,7 +615,21 @@ function PanelFicha({
                   <li key={t.termino}>
                     <label>
                       <input type="checkbox" checked={selSem.has(t.termino)} onChange={() => alternar(selSem, t.termino, setSelSem)} /> {t.termino}
-                      {conNuestra && (tiene(t) ? <span className="kr-tiene" title={`Tu página la usa ${t.valores.tuya} ${t.valores.tuya === 1 ? "vez" : "veces"}`}>✓ en tu página</span> : <span className="kr-falta">falta</span>)}
+                      {conNuestra &&
+                        (!tiene(t) ? (
+                          <span className="kr-falta" title="Tu página no la usa ninguna vez. Añádela al menos una vez donde encaje.">
+                            falta{t.valores.media !== undefined ? ` · ellos ${veces(t.valores.media)} de media` : ""}
+                          </span>
+                        ) : pocas(t) ? (
+                          <span className="kr-pocas" title="La usas menos de la mitad de veces que las páginas de la competencia. Puedes repetirla alguna vez más, sin forzar.">
+                            pocas veces · tú {veces(t.valores.tuya!)}, ellos {veces(t.valores.media!)}
+                          </span>
+                        ) : (
+                          <span className="kr-tiene" title="Tu página ya la usa tantas veces como la competencia o casi. No hace falta añadirla.">
+                            ✓ tú {veces(t.valores.tuya!)}
+                            {t.valores.media !== undefined ? `, ellos ${veces(t.valores.media)}` : ""}
+                          </span>
+                        ))}
                     </label>
                   </li>
                 ))}

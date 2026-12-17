@@ -84,3 +84,5 @@
 .kr-fuente { font-size: 11px; color: var(--gris, #6b7280); margin: 4px 0 6px; line-height: 1.35; }
 .gg-kpi .kr-fuente { margin: 6px 0 0; }
 .kr-canibal .kr-fuente { margin-top: 4px; }
+.kr-pocas { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; background: #fff4e0; color: #9a5b00; }
+@media (max-width: 600px) { .kr-tiene, .kr-falta, .kr-pocas { white-space: normal; display: inline-block; margin-top: 2px; } }

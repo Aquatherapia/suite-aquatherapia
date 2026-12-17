@@ -482,6 +482,8 @@ function tfidfDinorank(palabra: string, json: unknown): Termino[] | null {
     const valores: Record<string, number> = { páginas: c.paginas };
     if (pesos.size) valores.peso = Math.round((pesos.get(termino) ?? 0) * 1000) / 1000;
     valores.veces = c.veces;
+    // Veces que la usa de media cada página de la competencia que la usa
+    valores.media = Math.round((c.veces / c.paginas) * 10) / 10;
     if (esObj(nuestra)) valores.tuya = vecesTuyas(termino);
     return { termino, valores };
   });
