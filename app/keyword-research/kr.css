@@ -146,3 +146,43 @@
   .kr-sec-btn { width: 100% !important; padding: 11px !important; }
   .kr-fuente-i { width: 28px !important; height: 28px; }
 }
+
+/* 1. Ideas: aviso de las que se esconden */
+.kr-limpieza { font-size: 13px; color: var(--muted); background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
+.kr-limpieza .kr-enlace { color: var(--azul); font-size: 13px; }
+.kr-ruido { color: var(--muted) !important; }
+
+/* 2. Tamaño de la página */
+.kr-tamano { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; }
+.kr-tamano-corta { border-color: #f5c77e; background: #fffaf0; }
+.kr-tamano-tit { font-weight: 700; margin-bottom: 4px; }
+.kr-tamano p { margin: 0 0 6px; }
+.kr-tamano .kr-enlace { color: var(--azul); font-size: 13px; }
+
+/* 6. Mandar a la hoja */
+.kr-hoja { margin-top: 10px; padding: 12px 14px; background: var(--bg); border-radius: 10px; font-size: 14px; display: grid; gap: 8px; }
+.kr-hoja p { margin: 0; }
+.kr-hoja label { margin: 0; font-size: 13px; }
+.kr-hoja input { margin-top: 4px; }
+.kr-hoja .kr-peq { justify-self: start; }
+.kr-hoja-ok { color: #1a7f4b; font-weight: 600; }
+
+/* 5. Seguimiento a 28 días */
+.kr-seg { font-size: 12px; line-height: 1.5; min-width: 170px; }
+.kr-sube { color: #1a7f4b; }
+.kr-baja { color: #b42318; }
+.kr-marcar { color: var(--azul) !important; font-size: 12px !important; white-space: nowrap; }
+.kr-quitar-seg { color: var(--muted) !important; font-size: 11px !important; }
+
+/* 4. Canibalizaciones */
+.kr-canibal-lista { list-style: none; margin: 0; padding: 0; }
+.kr-canibal-lista > li { border-bottom: 1px solid var(--linea); padding: 10px 0; }
+.kr-canibal-cab { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; }
+.kr-canibal-cab .gg-gris { font-size: 12px; }
+.kr-canibal-lista ol { margin: 4px 0 0 20px; padding: 0; font-size: 13px; }
+.kr-canibal-lista ol a { color: var(--ink); word-break: break-all; }
+.kr-quedarse { margin-left: 6px; font-size: 11px; font-weight: 600; background: #e6f6ec; color: #1a7f4b; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+@media (max-width: 640px) {
+  .kr-hoja .kr-peq { justify-self: stretch; }
+  .kr-canibal-cab { font-size: 15px; }
+}
