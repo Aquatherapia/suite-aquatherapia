@@ -73,16 +73,76 @@
 }
 
 /* Semánticas: si nuestra página ya las usa */
-.kr-tiene, .kr-falta { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
-.kr-tiene { background: #e6f6ec; color: #1a7f4b; }
-.kr-falta { background: #fde8e3; color: #b42318; }
 /* Aviso de canibalización */
 .kr-canibal { margin-bottom: 14px; font-size: 13px; }
 .kr-canibal ul { margin: 4px 0 0 18px; padding: 0; }
 .kr-canibal a { color: inherit; word-break: break-all; }
-/* De dónde sale cada dato */
-.kr-fuente { font-size: 11px; color: var(--gris, #6b7280); margin: 4px 0 6px; line-height: 1.35; }
-.gg-kpi .kr-fuente { margin: 6px 0 0; }
-.kr-canibal .kr-fuente { margin-top: 4px; }
-.kr-pocas { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; white-space: nowrap; background: #fff4e0; color: #9a5b00; }
-@media (max-width: 600px) { .kr-tiene, .kr-falta, .kr-pocas { white-space: normal; display: inline-block; margin-top: 2px; } }
+/* 4. De dónde sale cada dato: un ⓘ que se abre al pulsarlo */
+.kr-fuente { display: inline; font-size: 12px; font-weight: 400; }
+.kr-fuente-i { display: inline-flex; align-items: center; justify-content: center; margin: 0 0 0 2px !important; width: 20px !important; height: 20px; padding: 0 !important; font-size: 13px !important; line-height: 1; background: none !important; color: var(--muted); border: 0; box-shadow: none !important; cursor: pointer; vertical-align: middle; opacity: 0.75; }
+.kr-fuente-i:hover, .kr-fuente-i[aria-expanded="true"] { opacity: 1; color: var(--azul); }
+.kr-ficha-tit .kr-fuente-i { color: #fff; opacity: 0.85; }
+.kr-fuente-txt { display: block; margin: 4px 0; padding: 6px 9px; background: var(--bg); color: var(--muted); border-radius: 6px; font-size: 12px; font-weight: 400; line-height: 1.4; }
+.kr-ficha-tit .kr-fuente-txt { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+/* 1. Resumen con la nota de la palabra */
+.kr-resumen { display: flex; gap: 18px; align-items: stretch; }
+.kr-nota { flex: 0 0 116px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 8px; text-align: center; }
+.kr-nota-num { font-size: 34px; font-weight: 800; line-height: 1; }
+.kr-nota-txt { font-size: 14px; font-weight: 700; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.kr-nota-facil { background: #e6f6ec; color: #1a7f4b; }
+.kr-nota-media { background: #fff4e0; color: #9a5b00; }
+.kr-nota-dificil { background: #fde8e3; color: #b42318; }
+.kr-nota-nada { background: var(--bg); color: var(--muted); }
+.kr-resumen-cuerpo { flex: 1; min-width: 0; }
+.kr-resumen-tit { font-size: 18px; font-weight: 700; color: var(--ink); }
+.kr-resumen-por { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
+.kr-metricas { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.kr-metricas > div { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+.kr-metricas > div > span:first-child { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.kr-metricas b { font-size: 16px; color: var(--ink); }
+.kr-metricas .kr-fuente-txt { background: var(--card); }
+
+/* 3. Pestañas de los apartados */
+.kr-pestanas { display: flex; gap: 4px; overflow-x: auto; margin: 4px 0 14px; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.kr-pestanas::-webkit-scrollbar { display: none; }
+.kr-pestanas button { flex: 0 0 auto; margin: 0 0 -1px; width: auto; padding: 10px 14px; font-size: 14px; font-weight: 600; background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0; box-shadow: none; cursor: pointer; }
+.kr-pestanas button:hover { color: var(--ink); background: none; }
+.kr-pestanas button.on { color: var(--marino); border-bottom-color: var(--azul); }
+.kr-vacio { font-size: 14px; padding: 8px 2px; }
+
+/* 2. Ficha más compacta: punto de color y veces (tú / ellos) */
+.kr-uso { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.kr-uso i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.kr-uso small { color: var(--muted); font-weight: 400; }
+.kr-uso-ok i { background: #1a7f4b; }
+.kr-uso-pocas i { background: #e69138; }
+.kr-uso-falta i { background: #d92d20; }
+.kr-uso-falta { color: #b42318; }
+.kr-leyenda { font-size: 12px; margin-top: 4px; line-height: 1.6; }
+.kr-leyenda .kr-uso { margin: 0 2px 0 0; }
+.kr-ficha-lista label .kr-uso { flex: 0 0 auto; }
+.kr-canibal { margin-bottom: 14px; }
+
+/* 5. Móvil */
+@media (max-width: 640px) {
+  .kr-resumen { flex-direction: column; gap: 12px; }
+  .kr-nota { flex: none; flex-direction: row; gap: 12px; padding: 10px 14px; justify-content: flex-start; }
+  .kr-nota-txt { margin: 0; }
+  .kr-nota-num { font-size: 28px; }
+  .kr-resumen-tit { font-size: 16px; }
+  .kr-metricas { grid-template-columns: 1fr 1fr; }
+  .kr-pestanas { margin-left: -4px; margin-right: -4px; }
+  .kr-pestanas button { padding: 12px 12px; font-size: 14px; }
+  .kr-ficha-lista { max-height: 60vh; }
+  .kr-ficha-lista label { padding: 11px 10px; font-size: 15px; min-height: 44px; }
+  .kr-ficha-lista input[type="checkbox"] { width: 20px; height: 20px; }
+  .kr-ficha-acc { gap: 8px 16px; }
+  .kr-ficha-acc .kr-enlace { font-size: 14px; padding: 6px 0; }
+  .kr-ficha-acc .gg-seg button { padding: 8px 12px; font-size: 13px; }
+  .kr-ficha .gg-botones { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .kr-ficha .gg-botones .kr-peq { width: 100% !important; padding: 12px !important; font-size: 15px !important; }
+  .kr-ficha-cab input { font-size: 16px; }
+  .kr-sec-btn { width: 100% !important; padding: 11px !important; }
+  .kr-fuente-i { width: 28px !important; height: 28px; }
+}
