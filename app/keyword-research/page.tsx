@@ -944,7 +944,7 @@ function Resumen({ r, nuestra, enLista, onLista }: { r: ResultadoKR; nuestra?: P
       </div>
       <div className="kr-resumen-cuerpo">
         <div className="kr-resumen-tit">
-          {d === undefined ? "No hay datos para saber lo difícil que es" : `Posicionar «${r.palabra}» es ${NIVEL[nivel(d)].toLowerCase()}`} <Fuente>{fuenteNota}</Fuente>
+          {d === undefined ? "No hay datos para saber lo difícil que es" : `Dificultad ${NIVEL[nivel(d)].toLowerCase()} para posicionar «${r.palabra}»`} <Fuente>{fuenteNota}</Fuente>
         </div>
         {!!motivos.length && (
           <p className="kr-resumen-por">
