@@ -14,7 +14,8 @@ import { claveProblema, type Estado, type Pasada, type Problema } from "../../re
 const MI_WEB = "https://www.latiendadecosmeticos.com";
 const FEED = `${MI_WEB}/es/feed_detalles`;
 const SITEMAP = `${MI_WEB}/sitemap.xml`;
-const UA = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36" };
+// Se presenta como bot propio (no como un Chrome normal) para que Connectif y el hosting puedan reconocerlo y filtrarlo
+const UA = { "User-Agent": "SuiteAquatherapia/1.0 (bot interno; revision de fichas; +https://suite-aquatherapia.vercel.app)" };
 
 const USE_KV = !!(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
 const KV_KEY = "revisar-fichas";
