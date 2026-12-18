@@ -71,7 +71,15 @@ function Dificultad({ v, aprox, detalle }: { v?: number; aprox?: boolean; detall
 
 /** De dónde sale cada dato */
 function Fuente({ children }: { children: ReactNode }) {
-  return <div className="kr-fuente">Fuente: {children}</div>;
+  const [abierta, setAbierta] = useState(false);
+  return (
+    <span className="kr-fuente">
+      <button type="button" className="kr-fuente-i" onClick={() => setAbierta(!abierta)} aria-expanded={abierta} aria-label="De dónde sale este dato" title="De dónde sale">
+        ⓘ
+      </button>
+      {abierta && <span className="kr-fuente-txt">Fuente: {children}</span>}
+    </span>
+  );
 }
 
 /** Dificultad de DinoRANK si la da y, si no, la estimada por la Suite según quién sale en el top 10. */
@@ -232,8 +240,10 @@ function TablaIdeas({
   if (!r.listas.length) return null;
   return (
     <div className="gg-panel">
-      <h2>Ideas de palabras clave</h2>
-      <Fuente>DinoRANK · Keyword research (búsquedas, CPC, competencia, intención); dificultad con ≈: cálculo de la Suite; «Nosotros»: DinoRANK · seguimiento de posiciones</Fuente>
+      <h2>
+        Ideas de palabras clave{" "}
+        <Fuente>DinoRANK · Keyword research (búsquedas, CPC, competencia, intención); dificultad con ≈: cálculo de la Suite; «Nosotros»: DinoRANK · seguimiento de posiciones</Fuente>
+      </h2>
       {r.listas.length > 1 && (
         <Segmentos
           opciones={[{ valor: "todas", nombre: `Todas (${new Set(r.listas.flatMap((l) => l.ideas.map((i) => normalizar(i.palabra)))).size})` }, ...r.listas.map((l) => ({ valor: l.clave, nombre: `${l.titulo} (${l.ideas.length})` }))]}
@@ -537,9 +547,10 @@ function PanelFicha({
           <div className="kr-ficha-kw">{r.palabra}</div>
         </div>
         <div>
-          <div className="kr-ficha-tit kr-naranja">Url</div>
+          <div className="kr-ficha-tit kr-naranja">
+            Url {urlNuestra && url === urlNuestra && <Fuente>DinoRANK · seguimiento de posiciones (la página que ya sale)</Fuente>}
+          </div>
           <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… (la página que va a posicionar esta palabra)" />
-          {urlNuestra && url === urlNuestra && <Fuente>DinoRANK · seguimiento de posiciones (la página que ya sale)</Fuente>}
           {urlNuestra && url !== urlNuestra && (
             <button className="kr-enlace" style={{ fontSize: 12, color: "var(--azul)", marginTop: 4 }} onClick={() => setUrl(urlNuestra)}>
               Usar la que sale en DinoRANK: {urlNuestra.replace(/^https?:\/\/(www\.)?/, "")}
@@ -550,9 +561,9 @@ function PanelFicha({
       <div className="kr-ficha-cols">
         <div>
           <div className="kr-ficha-tit kr-verde">
-            Palabras clave semánticas {semanticas && <small>({selSem.size} de {semanticas.length})</small>}
+            Palabras clave semánticas {semanticas && <small>({selSem.size} de {semanticas.length})</small>}{" "}
+            <Fuente>DinoRANK · TF-IDF de las páginas del top 10{url.trim() ? " y de tu URL" : ""}</Fuente>
           </div>
-          <Fuente>DinoRANK · TF-IDF de las páginas del top 10{url.trim() ? " y de tu URL" : ""}</Fuente>
           {!semanticas && (
             <div className="kr-ficha-vacia">
               <p>
@@ -600,8 +611,8 @@ function PanelFicha({
                     </>
                   )}
                   .
-                  <div style={{ fontSize: 12, marginTop: 4 }}>
-                    «✓»: la usas tanto como la competencia o casi, no hace falta añadirla. «Pocas veces»: la usas menos de la mitad que ellos de media, puedes repetirla alguna vez más. «Falta»: no la usas ninguna vez.
+                  <div className="kr-leyenda">
+                    <span className="kr-uso kr-uso-ok"><i /></span> bien, no hace falta añadirla · <span className="kr-uso kr-uso-pocas"><i /></span> pocas veces, repítela alguna vez más · <span className="kr-uso kr-uso-falta"><i /></span> falta. El número es las veces que la usas tú / ellos de media.
                   </div>
                 </div>
               )}
@@ -615,21 +626,22 @@ function PanelFicha({
                   <li key={t.termino}>
                     <label>
                       <input type="checkbox" checked={selSem.has(t.termino)} onChange={() => alternar(selSem, t.termino, setSelSem)} /> {t.termino}
-                      {conNuestra &&
-                        (!tiene(t) ? (
-                          <span className="kr-falta" title="Tu página no la usa ninguna vez. Añádela al menos una vez donde encaje.">
-                            falta{t.valores.media !== undefined ? ` · ellos ${veces(t.valores.media)} de media` : ""}
-                          </span>
-                        ) : pocas(t) ? (
-                          <span className="kr-pocas" title="La usas menos de la mitad de veces que las páginas de la competencia. Puedes repetirla alguna vez más, sin forzar.">
-                            pocas veces · tú {veces(t.valores.tuya!)}, ellos {veces(t.valores.media!)}
-                          </span>
-                        ) : (
-                          <span className="kr-tiene" title="Tu página ya la usa tantas veces como la competencia o casi. No hace falta añadirla.">
-                            ✓ tú {veces(t.valores.tuya!)}
-                            {t.valores.media !== undefined ? `, ellos ${veces(t.valores.media)}` : ""}
-                          </span>
-                        ))}
+                      {conNuestra && (
+                        <span
+                          className={`kr-uso kr-uso-${!tiene(t) ? "falta" : pocas(t) ? "pocas" : "ok"}`}
+                          title={
+                            !tiene(t)
+                              ? "Falta: tu página no la usa ninguna vez"
+                              : pocas(t)
+                                ? "Pocas veces: la usas menos de la mitad que la competencia"
+                                : "Bien: la usas como la competencia o casi"
+                          }
+                        >
+                          <i />
+                          {dec(t.valores.tuya ?? 0)}
+                          {t.valores.media !== undefined && <small>/{dec(t.valores.media)}</small>}
+                        </span>
+                      )}
                     </label>
                   </li>
                 ))}
@@ -647,7 +659,12 @@ function PanelFicha({
         </div>
         <div>
           <div className="kr-ficha-tit kr-azul">
-            Palabras clave relacionadas y competencia <small>({relElegidas.length} elegidas)</small>
+            Palabras clave relacionadas y competencia <small>({relElegidas.length} elegidas)</small>{" "}
+            <Fuente>
+              {verRel === "ideas"
+                ? "DinoRANK · Keyword research (búsquedas y competencia); dificultad con ≈: cálculo de la Suite"
+                : "Search Console de tu URL, a través de DinoRANK (últimos 28 días)"}
+            </Fuente>
           </div>
           <Segmentos
             opciones={[
@@ -657,11 +674,6 @@ function PanelFicha({
             valor={verRel}
             onChange={setVerRel}
           />
-          <Fuente>
-            {verRel === "ideas"
-              ? "DinoRANK · Keyword research (búsquedas y competencia); dificultad con ≈: cálculo de la Suite"
-              : "Search Console de tu URL, a través de DinoRANK (últimos 28 días)"}
-          </Fuente>
           {verRel === "ideas" &&
             (ideas.length ? (
               <>
@@ -898,6 +910,88 @@ function MiLista({ lista, onCambiar }: { lista: EnLista[]; onCambiar: (l: EnList
   );
 }
 
+type Pestana = "ficha" | "ideas" | "tendencia" | "serp" | "fichas" | "lista";
+
+const nivel = (v: number) => (v < 30 ? "facil" : v < 60 ? "media" : "dificil");
+const NIVEL: Record<string, string> = { facil: "Fácil", media: "Media", dificil: "Difícil" };
+
+/** 1. Resumen: la nota de la palabra y por qué, con las métricas debajo. */
+function Resumen({ r, nuestra, enLista, onLista }: { r: ResultadoKR; nuestra?: Posicion[]; enLista: boolean; onLista: () => void }) {
+  const s = r.semilla;
+  const d = dureza(s);
+  const compNum = typeof s.competencia === "number" ? s.competencia : undefined;
+  // Por qué: lo que más pesa en la nota
+  const motivos: string[] = [];
+  if (s.dificultad !== undefined) motivos.push(`DinoRANK le da ${dec(s.dificultad)} de dificultad`);
+  else if (s.dificultadEstimada !== undefined && s.dificultadDetalle) motivos.push(s.dificultadDetalle.replace(/^Top 10 de Google: /, "en el top 10 hay "));
+  if (compNum !== undefined) motivos.push(`competencia en Google Ads ${compNum < 30 ? "baja" : compNum < 60 ? "media" : "alta"} (${dec(compNum)})`);
+  if (s.volumen !== undefined) motivos.push(`${formatear(s.volumen, "num")} búsquedas al mes`);
+  const mejor = nuestra?.filter((p) => p.pos !== null).sort((a, b) => a.pos! - b.pos!)[0];
+  if (mejor) motivos.push(`ya salimos el ${mejor.pos}º (${NEGOCIO_CORTO[mejor.negocio] ?? mejor.dominio})`);
+  const fuenteNota =
+    s.dificultad !== undefined
+      ? "DinoRANK · Keyword research"
+      : s.dificultadEstimada !== undefined
+        ? "cálculo de la Suite según quién sale en el top 10 de Google (webs grandes, de la marca o pequeñas), con los resultados que da DinoRANK"
+        : "competencia de Google Ads, según DinoRANK";
+  return (
+    <div className="gg-panel kr-resumen">
+      <div className={`kr-nota kr-nota-${d === undefined ? "nada" : nivel(d)}`}>
+        <div className="kr-nota-num">
+          {d === undefined ? "—" : `${s.dificultad === undefined && s.dificultadEstimada !== undefined ? "≈" : ""}${dec(d)}`}
+        </div>
+        <div className="kr-nota-txt">{d === undefined ? "Sin datos" : NIVEL[nivel(d)]}</div>
+      </div>
+      <div className="kr-resumen-cuerpo">
+        <div className="kr-resumen-tit">
+          {d === undefined ? "No hay datos para saber lo difícil que es" : `Posicionar «${r.palabra}» es ${NIVEL[nivel(d)].toLowerCase()}`} <Fuente>{fuenteNota}</Fuente>
+        </div>
+        {!!motivos.length && (
+          <p className="kr-resumen-por">
+            {motivos.join(" · ").charAt(0).toUpperCase() + motivos.join(" · ").slice(1)}.
+          </p>
+        )}
+        <div className="kr-metricas">
+          <div>
+            <span>Búsquedas/mes</span>
+            <b>{formatear(s.volumen ?? null, "num")}</b>
+            <Fuente>DinoRANK · Keyword research</Fuente>
+          </div>
+          <div>
+            <span>CPC</span>
+            <b>{eur(s.cpc)}</b>
+            <Fuente>DinoRANK (dato de Google Ads)</Fuente>
+          </div>
+          {s.competencia !== undefined && (
+            <div>
+              <span>Competencia</span>
+              <b>{compNum !== undefined ? <Dificultad v={compNum} /> : comp(s.competencia)}</b>
+              <Fuente>DinoRANK (dato de Google Ads): de 0 a 100, cuántos anunciantes pujan por esta búsqueda</Fuente>
+            </div>
+          )}
+          {s.intencion && (
+            <div>
+              <span>Intención</span>
+              <b title={s.intencion}>{s.intencion.split(" (")[0]}</b>
+              <Fuente>DinoRANK · {s.intencion.includes("(") ? s.intencion.slice(s.intencion.indexOf("(") + 1, -1) : "resultados de Google"}</Fuente>
+            </div>
+          )}
+          {r.pais === "es" && (
+            <div>
+              <span>Nosotros</span>
+              <b>{nuestra?.length ? <Nosotros p={nuestra} /> : <span className="gg-gris">no la seguimos</span>}</b>
+              <Fuente>DinoRANK · seguimiento de posiciones</Fuente>
+            </div>
+          )}
+        </div>
+        <button className="kr-peq kr-sec-btn" onClick={onLista}>
+          {enLista ? "★ En Mi lista" : "☆ Añadir a Mi lista"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function KeywordResearchPage() {
   const [inicio, setInicio] = useState<{ configurado: boolean; paises: string[]; historial: EnHistorial[]; lista: EnLista[]; fichas: Ficha[]; diasCopia: number } | null>(null);
   const [fichas, setFichas] = useState<Ficha[]>([]);
@@ -909,6 +1003,7 @@ export default function KeywordResearchPage() {
   const [error, setError] = useState("");
   const [lista, setLista] = useState<EnLista[]>([]);
   const [errorLista, setErrorLista] = useState("");
+  const [pestana, setPestana] = useState<Pestana>("ficha");
 
   useEffect(() => {
     fetch("/api/keyword-research")
@@ -923,6 +1018,7 @@ export default function KeywordResearchPage() {
 
   async function buscar(p = palabra, pa = pais, forzar = false, ficha?: Ficha) {
     setAbierta(ficha ? { ficha, n: Date.now() } : null);
+    setPestana((x) => (x === "fichas" || x === "lista" ? "ficha" : x));
     const limpia = p.replace(/\s+/g, " ").trim().toLowerCase();
     if (!limpia) return;
     setPalabra(limpia);
@@ -980,6 +1076,17 @@ export default function KeywordResearchPage() {
 
   const r = busqueda?.resultado;
   const s = r?.semilla;
+  const fichasGuardadas = (
+    <FichasGuardadas
+      fichas={fichas}
+      onAbrir={(f) => {
+        setPestana("ficha");
+        buscar(f.keyword, f.pais, false, f);
+      }}
+      onBorrar={(f) => guardarFichas(fichas.filter((x) => x !== f)).catch((e) => setErrorLista(e.message))}
+    />
+  );
+  const miLista = <MiLista lista={lista} onCambiar={guardarLista} />;
   const nuestra = r ? busqueda!.posiciones[normalizar(r.palabra)] : undefined;
 
   return (
@@ -1068,86 +1175,10 @@ export default function KeywordResearchPage() {
                   )}
                 </span>
               </div>
-              <div className="gg-kpis">
-                <div className="gg-kpi">
-                  <div className="gg-kpi-nombre">Búsquedas al mes</div>
-                  <div className="gg-kpi-valor">{formatear(s!.volumen ?? null, "num")}</div>
-                  <Fuente>DinoRANK · Keyword research</Fuente>
-                </div>
-                {s!.dificultad !== undefined && (
-                  <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">Dificultad</div>
-                    <div className="gg-kpi-valor">
-                      <Dificultad v={s!.dificultad} />
-                    </div>
-                    <span className="gg-kpi-cambio">{s!.dificultad < 30 ? "fácil" : s!.dificultad < 60 ? "media" : "difícil"}</span>
-                    <Fuente>DinoRANK · Keyword research</Fuente>
-                  </div>
-                )}
-                {s!.dificultad === undefined && s!.dificultadEstimada !== undefined && (
-                  <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">
-                      Dificultad estimada
-                      <span
-                        className="gg-info"
-                        title={`La calcula la Suite según quién sale en el top 10 de Google: cuantas más webs grandes (Amazon, Druni, Primor, revistas…) y de la propia marca, más difícil. ${s!.dificultadDetalle ?? ""}`}
-                      >
-                        ⓘ
-                      </span>
-                    </div>
-                    <div className="gg-kpi-valor">
-                      <Dificultad v={s!.dificultadEstimada} aprox detalle={s!.dificultadDetalle} />
-                    </div>
-                    <span className="gg-kpi-cambio">{s!.dificultadDetalle?.replace(/^Top 10 de Google: /, "") ?? ""}</span>
-                    <Fuente>cálculo de la Suite con el top 10 que da DinoRANK</Fuente>
-                  </div>
-                )}
-                <div className="gg-kpi">
-                  <div className="gg-kpi-nombre">CPC</div>
-                  <div className="gg-kpi-valor">{eur(s!.cpc)}</div>
-                  <Fuente>DinoRANK (dato de Google Ads)</Fuente>
-                </div>
-                {s!.competencia !== undefined && (
-                  <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">
-                      Competencia
-                      <span className="gg-info" title="De 0 a 100: cuántos anunciantes pujan por esta búsqueda en Google Ads, según DinoRANK. Cuanto más alta, más difícil.">
-                        ⓘ
-                      </span>
-                    </div>
-                    <div className="gg-kpi-valor">{typeof s!.competencia === "number" ? <Dificultad v={s!.competencia} /> : comp(s!.competencia)}</div>
-                    {typeof s!.competencia === "number" && <span className="gg-kpi-cambio">{s!.competencia < 30 ? "baja" : s!.competencia < 60 ? "media" : "alta"}</span>}
-                    <Fuente>DinoRANK (dato de Google Ads)</Fuente>
-                  </div>
-                )}
-                {s!.intencion && (
-                  <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">Intención</div>
-                    <div className="gg-kpi-valor" style={{ fontSize: 15, lineHeight: 1.35 }}>
-                      {s!.intencion}
-                    </div>
-                    <Fuente>DinoRANK · resultados de Google</Fuente>
-                  </div>
-                )}
-                {r.pais === "es" && (
-                  <div className="gg-kpi">
-                    <div className="gg-kpi-nombre">Nosotros</div>
-                    <div className="gg-kpi-valor" style={{ fontSize: 18 }}>
-                      {nuestra?.length ? <Nosotros p={nuestra} /> : "—"}
-                    </div>
-                    {!nuestra?.length && <span className="gg-kpi-cambio">no la seguimos en DinoRANK</span>}
-                    <Fuente>DinoRANK · seguimiento de posiciones</Fuente>
-                  </div>
-                )}
-              </div>
-              <div className="gg-botones" style={{ margin: "-4px 0 16px" }}>
-                <button className="kr-peq" onClick={() => alternarLista(s!)}>
-                  {enLista.has(normalizar(r.palabra)) ? "★ En Mi lista" : "☆ Añadir a Mi lista"}
-                </button>
-              </div>
+              <Resumen r={r} nuestra={nuestra} enLista={enLista.has(normalizar(r.palabra))} onLista={() => alternarLista(s!)} />
               {!!busqueda!.canibal?.length && (
                 <div className="gg-aviso gg-aviso-error kr-canibal">
-                  <b>Ojo, canibalización:</b> Google enseña varias páginas nuestras para esta búsqueda y compiten entre ellas. Conviene elegir una y que las otras enlacen a ella.
+                  <b>Ojo, canibalización:</b> Google enseña varias páginas nuestras para esta búsqueda y compiten entre ellas. Conviene elegir una y que las otras enlacen a ella.{" "}
                   <Fuente>DinoRANK · Canibalizaciones (con datos de Search Console)</Fuente>
                   {busqueda!.canibal.map((g) => (
                     <div key={g.dominio + g.palabra} style={{ marginTop: 6 }}>
@@ -1178,28 +1209,52 @@ export default function KeywordResearchPage() {
                   ))}
                 </div>
               )}
-              <PanelFicha
-                key={`${r.pais}:${r.palabra}:${abierta?.n ?? 0}`}
-                r={r}
-                posiciones={busqueda!.posiciones}
-                guardada={abierta?.ficha.keyword === r.palabra && abierta.ficha.pais === r.pais ? abierta.ficha : fichas.find((f) => f.keyword === r.palabra && f.pais === r.pais)}
-                onGuardar={guardarFicha}
-              />
-              {s!.tendencia && (
+              <div className="kr-pestanas" role="tablist">
+                {(
+                  [
+                    ["ficha", "Ficha"],
+                    ["ideas", `Ideas (${new Set(r.listas.flatMap((l) => l.ideas.map((i) => normalizar(i.palabra)))).size})`],
+                    ...(s!.tendencia ? [["tendencia", "Búsquedas por mes"]] : []),
+                    ...(r.serp.length ? [["serp", "Quién sale en Google"]] : []),
+                    ["fichas", `Mis fichas (${fichas.length})`],
+                    ["lista", `Mi lista (${lista.length})`],
+                  ] as [Pestana, string][]
+                ).map(([k, nombre]) => (
+                  <button key={k} role="tab" aria-selected={pestana === k} className={pestana === k ? "on" : ""} onClick={() => setPestana(k)}>
+                    {nombre}
+                  </button>
+                ))}
+              </div>
+              {/* La ficha se queda montada aunque no se vea, para no perder lo marcado */}
+              <div hidden={pestana !== "ficha"}>
+                <PanelFicha
+                  key={`${r.pais}:${r.palabra}:${abierta?.n ?? 0}`}
+                  r={r}
+                  posiciones={busqueda!.posiciones}
+                  guardada={abierta?.ficha.keyword === r.palabra && abierta.ficha.pais === r.pais ? abierta.ficha : fichas.find((f) => f.keyword === r.palabra && f.pais === r.pais)}
+                  onGuardar={guardarFicha}
+                />
+              </div>
+              {pestana === "ideas" && (
+                <>
+                  <TablaIdeas r={r} posiciones={busqueda!.posiciones} enLista={enLista} onLista={alternarLista} onInvestigar={(p) => buscar(p, r.pais)} />
+                  {!r.listas.length && <div className="gg-aviso">DinoRANK no ha devuelto palabras relacionadas para esta búsqueda. Prueba con una más general.</div>}
+                </>
+              )}
+              {pestana === "tendencia" && s!.tendencia && (
                 <div className="gg-panel">
-                  <h2>Búsquedas por mes</h2>
+                  <h2>
+                    Búsquedas por mes <Fuente>DinoRANK · Keyword research (últimos 12 meses)</Fuente>
+                  </h2>
                   <Tendencia meses={s!.tendencia} />
-                  <Fuente>DinoRANK · Keyword research (últimos 12 meses)</Fuente>
                 </div>
               )}
-              <TablaIdeas r={r} posiciones={busqueda!.posiciones} enLista={enLista} onLista={alternarLista} onInvestigar={(p) => buscar(p, r.pais)} />
-              {!r.listas.length && (
-                <div className="gg-aviso">DinoRANK no ha devuelto palabras relacionadas para esta búsqueda. Prueba con una más general.</div>
-              )}
-              {!!r.serp.length && (
+              {pestana === "serp" && !!r.serp.length && (
                 <div className="gg-panel">
-                  <h2>Quién sale en Google</h2>
-                  <Fuente>DinoRANK · resultados de Google España de la búsqueda</Fuente>
+                  <h2>
+                    Quién sale en Google <Fuente>DinoRANK · resultados de Google España de la búsqueda</Fuente>
+                  </h2>
+                  {s!.dificultadDetalle && <p className="gg-periodo">{s!.dificultadDetalle}.</p>}
                   <div className="gg-tabla-wrap">
                     <table className="gg-tabla">
                       <thead>
@@ -1228,6 +1283,8 @@ export default function KeywordResearchPage() {
                   </div>
                 </div>
               )}
+              {pestana === "fichas" && (fichas.length ? fichasGuardadas : <p className="gg-gris kr-vacio">Todavía no hay fichas guardadas.</p>)}
+              {pestana === "lista" && miLista}
 
               <details style={{ margin: "-4px 0 16px" }}>
                 <summary className="gg-gris" style={{ fontSize: 12, cursor: "pointer" }}>
@@ -1240,12 +1297,12 @@ export default function KeywordResearchPage() {
         </div>
       )}
 
-      <FichasGuardadas
-        fichas={fichas}
-        onAbrir={(f) => buscar(f.keyword, f.pais, false, f)}
-        onBorrar={(f) => guardarFichas(fichas.filter((x) => x !== f)).catch((e) => setErrorLista(e.message))}
-      />
-      <MiLista lista={lista} onCambiar={guardarLista} />
+      {(!r || r.sinReconocer) && (
+        <>
+          {fichasGuardadas}
+          {miLista}
+        </>
+      )}
     </div>
   );
 }
