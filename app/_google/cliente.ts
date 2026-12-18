@@ -16,6 +16,8 @@ export const SCOPES = [
   "https://www.googleapis.com/auth/analytics.readonly",
   // Merchant Center (Merchant API): visibilidad frente a la competencia
   "https://www.googleapis.com/auth/content",
+  // Google Sheets: mandar las fichas de keyword research a la hoja
+  "https://www.googleapis.com/auth/spreadsheets",
 ];
 
 export type AjustesNegocio = {
@@ -149,7 +151,7 @@ export async function tokenDeAcceso(): Promise<string> {
 function explicarError(api: string, status: number, data: unknown): string {
   const err = (data as { error?: { message?: string; status?: string; details?: unknown[] } })?.error;
   const msg = err?.message ?? "";
-  const NOMBRES: Record<string, string> = { sc: "Search Console", ga: "Google Analytics", merchant: "Merchant Center", ficha: "Perfil de Empresa" };
+  const NOMBRES: Record<string, string> = { hojas: "Google Sheets", sc: "Search Console", ga: "Google Analytics", merchant: "Merchant Center", ficha: "Perfil de Empresa" };
   // Datos que Google pone en los detalles: qué API y qué proyecto
   const meta = (err?.details ?? [])
     .map((d) => (d as { metadata?: Record<string, string> })?.metadata)
@@ -171,7 +173,7 @@ function explicarError(api: string, status: number, data: unknown): string {
 }
 
 export async function llamarGoogle<T = unknown>(
-  api: "ficha" | "sc" | "ga" | "merchant",
+  api: "ficha" | "sc" | "ga" | "merchant" | "hojas",
   url: string,
   init: { method?: string; body?: unknown } = {}
 ): Promise<T> {

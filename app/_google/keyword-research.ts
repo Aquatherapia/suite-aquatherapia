@@ -45,12 +45,15 @@ export type ResultadoTfidf = {
   terminos: Termino[];
   /** Si DinoRANK ha analizado también nuestra página (la URL que se manda): cada término lleva «tuya» (veces que la usa) */
   conNuestra?: boolean;
+  /** Tamaño de cada página analizada (la nuestra con nuestra: true) */
+  paginas?: PaginaAnalizada[];
   sinReconocer?: string;
   crudo: string;
 };
+export type PaginaAnalizada = { url: string; titulo?: string; palabras?: number; encabezados?: number; vecesKeyword?: number; nuestra?: boolean };
 export type FilaSC = { palabra: string; clics?: number; impresiones?: number; posicion?: number; ctr?: number; url?: string };
 export type ResultadoSC = { url: string; desde: string; hasta: string; filas: FilaSC[]; sinReconocer?: string; crudo: string };
-export type Canibalizacion = { palabra: string; urls: { url: string; clics?: number; impresiones?: number; posicion?: number; dispositivos?: string[] }[] };
+export type Canibalizacion = { palabra: string; impresiones?: number; urls: { url: string; clics?: number; impresiones?: number; posicion?: number; dispositivos?: string[] }[] };
 
 const K_PALABRA = /^(keyword|keywords?_?name|kw|palabra(_?clave)?|query|term|busqueda|búsqueda|search_?term|text|texto)$/i;
 const K_VOLUMEN = /^(vol|volume|volumen|search_?volume|vol_?busquedas|busquedas|búsquedas|avg_?monthly_?searches|monthly_?searches_?avg|searches|sv)$/i;
@@ -505,7 +508,34 @@ function estructura(v: unknown, prof = 0, max = 6): string {
   );
 }
 
-export function leerTfidf(palabra: string, json: unknown): ResultadoTfidf {
+/** Palabras, encabezados y veces que sale la keyword en cada página que analiza el TF-IDF de DinoRANK. */
+function paginasTfidf(json: unknown, urlNuestra?: string): PaginaAnalizada[] {
+  let absolutos: Obj | null = null;
+  const buscar = (v: unknown, prof: number) => {
+    if (absolutos || prof > 5 || !esObj(v)) return;
+    if (esObj(v.absolutos)) absolutos = v.absolutos;
+    else Object.values(v).forEach((x) => buscar(x, prof + 1));
+  };
+  buscar(json, 0);
+  if (!absolutos) return [];
+  return Object.entries(absolutos as Obj)
+    .filter(([, v]) => esObj(v))
+    .map(([k, v]) => {
+      const o = v as Obj;
+      const enc = esObj(o.encabezados) ? o.encabezados : null;
+      const h = enc && Array.isArray(enc.h) ? enc.h.length : undefined;
+      return {
+        url: k === "urlCompara" ? urlNuestra || "Tu página" : k,
+        titulo: enc && typeof enc.title === "string" ? enc.title.slice(0, 120) : undefined,
+        palabras: aNumero(o.nPalabras) ?? undefined,
+        encabezados: h,
+        vecesKeyword: aNumero(o.vecesKeyword) ?? undefined,
+        nuestra: k === "urlCompara" || undefined,
+      };
+    });
+}
+
+export function leerTfidf(palabra: string, json: unknown, urlNuestra?: string): ResultadoTfidf {
   const crudo = (estructura(json) + "\n\n" + JSON.stringify(json, null, 1)).slice(0, 20_000);
   const propios = tfidfDinorank(palabra, json);
   if (propios)
@@ -514,6 +544,7 @@ export function leerTfidf(palabra: string, json: unknown): ResultadoTfidf {
       columnas: Object.keys(propios[0]?.valores ?? { páginas: 0, veces: 0 }),
       terminos: propios,
       conNuestra: propios.some((t) => "tuya" in t.valores),
+      paginas: paginasTfidf(json, urlNuestra),
       crudo,
     };
   // La lista más larga de objetos con un término y algún número
@@ -642,11 +673,19 @@ export function leerCanibalizaciones(json: unknown): { grupos: Canibalizacion[];
       porPalabra.set(palabra.trim().toLowerCase(), mapa);
     }
     const grupos: Canibalizacion[] = [];
+    // arrayKeywords: { "búsqueda-#-MOBILE": impresiones }
+    const impr = new Map<string, number>();
+    if (esObj(data.arrayKeywords))
+      for (const [clave, n] of Object.entries(data.arrayKeywords)) {
+        const k = clave.split("-#-")[0].trim().toLowerCase();
+        impr.set(k, (impr.get(k) ?? 0) + (aNumero(n) ?? 0));
+      }
     for (const [palabra, mapa] of porPalabra)
       // Solo si son páginas distintas (la misma con parámetros de campaña no cuenta)
       if (mapa.size >= 2)
         grupos.push({
           palabra,
+          impresiones: impr.get(palabra),
           urls: [...mapa.values()]
             .sort((a, b) => (a.posicion ?? 999) - (b.posicion ?? 999))
             .slice(0, 10)
