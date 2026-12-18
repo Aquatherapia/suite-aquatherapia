@@ -28,7 +28,7 @@ export default function Navegacion({ children }: { children: ReactNode }) {
         <div className="crm-marca">
           <Link href="/" aria-label="Inicio">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo-latienda.png" alt="La Tienda de Cosméticos" width={124} height={46} />
+            <img src="/logo-latienda-blanco.png" alt="La Tienda de Cosméticos" width={124} height={46} />
           </Link>
           <button className="crm-cerrar" onClick={() => setAbierto(false)} aria-label="Cerrar menú">{ICONOS.cerrar}</button>
         </div>
@@ -65,6 +65,12 @@ export default function Navegacion({ children }: { children: ReactNode }) {
             <Link href="/">Inicio</Link>
             {actual && <><span>/</span><b>{actual.corto}</b></>}
           </div>
+          {yo && (
+            <Link href="/cuenta" className="crm-yo" title="Mi cuenta">
+              <span className="crm-avatar" aria-hidden="true">{yo.nombre.split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase()}</span>
+              <span className="crm-yo-nombre">{yo.nombre}</span>
+            </Link>
+          )}
           <Link href="/" className="crm-logo-movil" aria-label="Inicio">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo-latienda.png" alt="La Tienda de Cosméticos" width={80} height={30} />

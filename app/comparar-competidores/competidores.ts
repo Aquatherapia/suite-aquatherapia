@@ -82,8 +82,12 @@ export type ResultadoComp = {
   filas: FilaComp[];
   competidores: Record<string, EstadoComp>;
   c24RevisadoEn?: string; // fecha de la revisión de Cosméticos24h de la que salen sus precios
-  cambios?: { desde: string; nuevosCaros: string[]; yaNoCaros: string[] }; // respecto a la revisión anterior
+  cambios?: { desde: string; nuevosCaros: string[]; yaNoCaros: string[]; bajadas?: Bajada[] }; // respecto a la revisión anterior
 };
+
+// Una tienda que ha bajado el precio de uno de nuestros productos y ahora lo vende más barato que nosotros
+// (sale en «Hoy en la Suite»)
+export type Bajada = { producto: string; url: string; tienda: string; antes: number; ahora: number; nuestro: number };
 
 // Errores técnicos de conexión explicados para que se entiendan (los ya guardados también se muestran así)
 export function explicarError(t: string): string {

@@ -4,7 +4,7 @@ import path from "path";
 import { emparejarPorNombre } from "./emparejar-nombre";
 import { emparejarConIa } from "./emparejar-ia";
 import { motivoSinPareja } from "./motivo";
-import { BASE, COLORES_EXTRA, COMPETIDORES, letras, ponerCompetidores, vendeLaMarca, type AjustesCompetidores, type Competidor, claveFila, explicarError, type EstadoComp, type FilaComp, type Manual, type PrecioComp, type ResultadoComp } from "../../comparar-competidores/competidores";
+import { BASE, COLORES_EXTRA, COMPETIDORES, letras, ponerCompetidores, vendeLaMarca, type AjustesCompetidores, type Bajada, type Competidor, claveFila, explicarError, type EstadoComp, type FilaComp, type Manual, type PrecioComp, type ResultadoComp } from "../../comparar-competidores/competidores";
 import { competidoresDeGoogle, cuentasMerchant, type Propuesta } from "./merchant";
 import { ErrorGoogle } from "../../_google/cliente";
 import { buscarListado, detectarPlataforma, sePuedenLeerFichas, nombreDeTienda, leerCompetidor, leerMarcasWeb, leerMisProductos, misProductosPorEan, normalizarEan, webDeTienda, fichaPorEan, enLotes, type MarcaWeb, type MiProducto, type SuProducto } from "./leer";
@@ -447,13 +447,21 @@ function cambios(antes: ResultadoComp, filas: FilaComp[]): ResultadoComp["cambio
   const previas = new Map(antes.filas.map(f => [clave(f), f]));
   const nombre = (f: FilaComp) => f.formato && !f.nombre.includes(f.formato) ? `${f.nombre} (${f.formato})` : f.nombre;
   const nuevosCaros: string[] = [], yaNoCaros: string[] = [];
+  const bajadas: Bajada[] = [];
   for (const f of filas) {
     const p = previas.get(clave(f));
     if (!p) continue;
     if (caro(f) && !caro(p)) nuevosCaros.push(nombre(f));
     if (!caro(f) && caro(p)) yaNoCaros.push(nombre(f));
+    // Tiendas que han bajado su precio y ahora venden por debajo de nosotros
+    for (const [id, su] of Object.entries(f.precios)) {
+      const previo = p.precios[id];
+      if (!previo || su.precio >= previo.precio - 0.005 || su.precio >= f.precio - 0.005) continue;
+      const tienda = COMPETIDORES.find(c => c.id === id)?.nombre ?? id;
+      bajadas.push({ producto: nombre(f), url: f.url, tienda, antes: previo.precio, ahora: su.precio, nuestro: f.precio });
+    }
   }
-  return { desde: antes.revisadoEn, nuevosCaros, yaNoCaros };
+  return { desde: antes.revisadoEn, nuevosCaros, yaNoCaros, bajadas: bajadas.slice(0, 100) };
 }
 
 // Los errores técnicos («fetch failed (ECONNRESET)») se cambian por una explicación que se entienda
