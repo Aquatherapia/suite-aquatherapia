@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { GRUPOS, ICONOS } from "./herramientas";
 import Panel from "./panel";
+import HoyEnLaSuite from "./hoy-en-la-suite";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +15,17 @@ export default function Home() {
       <header className="inicio-cab">
         <p className="inicio-fecha">{hoy.charAt(0).toUpperCase() + hoy.slice(1)}</p>
         <h1>{saludo}</h1>
-        <p>Así está hoy la tienda, y todas las herramientas a mano.</p>
+        <p>Lo que pide acción hoy, las cifras de la tienda y todas las herramientas a mano.</p>
       </header>
+
+      <HoyEnLaSuite />
 
       <Panel />
 
-      {GRUPOS.map(g => (
-        <section key={g.titulo} className="inicio-grupo">
+      <h2 className="inicio-seccion">Herramientas</h2>
+
+      {GRUPOS.map((g, i) => (
+        <section key={g.titulo} className="inicio-grupo" data-grupo={i}>
           <h2>{g.titulo}</h2>
           <div className="inicio-lista">
             {g.herramientas.map(h => (
